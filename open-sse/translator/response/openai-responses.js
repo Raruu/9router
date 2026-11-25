@@ -9,6 +9,7 @@ import { buildUsage } from "../concerns/usage.js";
 import { fallbackToolCallId } from "../concerns/toolCall.js";
 import { reasoningDelta, extractReasoningText } from "../concerns/reasoning.js";
 import { ROLE, OPENAI_BLOCK, RESPONSES_ITEM, OPENAI_FINISH, MODEL_FALLBACK } from "../schema/index.js";
+import { normalizeStreamError } from "../concerns/streamError.js";
 
 /**
  * Translate OpenAI chunk to Responses API events
@@ -669,24 +670,17 @@ export function openaiResponsesToOpenAIResponse(chunk, state) {
     return null;
   }
 
-  // Error events from Responses API (e.g. model_not_found)
+  // Error events from Responses API (e.g. model_not_found, rate limit).
+  // Never turn these into assistant content: the client must see an error and
+  // the combo layer must be able to classify/retry the failed attempt.
   if (eventType === "error" || eventType === "response.failed") {
     // Avoid emitting duplicate errors (error + response.failed arrive back-to-back)
     if (state.finishReasonSent) return null;
 
-    const error = data.error || data.response?.error;
-    if (error) {
-      state.error = error;
-      state.finishReasonSent = true;
-
-      // Surface the error as an OpenAI-compatible error chunk
-      return buildChunk(
-        { id: state.chatId || `chatcmpl-${Date.now()}`, created: state.created || Math.floor(Date.now() / 1000), model: state.model || MODEL_FALLBACK },
-        { content: `[Error] ${error.message || JSON.stringify(error)}` },
-        OPENAI_FINISH.STOP
-      );
-    }
-    return null;
+    const error = data.error || data.response?.error || data.response?.status || data;
+    state.error = normalizeStreamError(error);
+    state.finishReasonSent = true;
+    return { __streamError: state.error };
   }
 
   // Reasoning summary delta → emit as reasoning_content for client thinking display

@@ -22,6 +22,7 @@ import { toOpenAIFinish } from "../translator/concerns/finishReason.js";
 import { FORMATS } from "../translator/formats.js";
 import { EMPTY_PEEK_DEADLINE_MS } from "../config/runtimeConfig.js";
 import { parseSSELine } from "../utils/streamHelpers.js";
+import { normalizeStreamError } from "../translator/concerns/streamError.js";
 
 // OpenAI chat content test. A chunk counts as content only if it carries
 // assistant output the caller can consume:
@@ -54,6 +55,9 @@ const nonEmptyString = (s) => typeof s === "string" && s.length > 0;
 
 // Anthropic Messages event.
 function inspectClaudeEvent(obj) {
+  if (obj.type === "error") {
+    return { content: false, finishReason: null, error: normalizeStreamError(obj.error || obj.message || obj) };
+  }
   let content = false, finishReason = null;
   if (obj.type === CLAUDE_EVENT.CONTENT_BLOCK_DELTA) {
     const d = obj.delta || {};
@@ -67,7 +71,7 @@ function inspectClaudeEvent(obj) {
     // refusal → content_filter (the translator renders content_filter as refusal for Claude clients)
     finishReason = toOpenAIFinish(obj.delta.stop_reason, FORMATS.CLAUDE);
   }
-  return { content, finishReason };
+  return { content, finishReason, error: null };
 }
 
 // OpenAI Responses event. Tool calls are function_call / custom_tool_call output items or
@@ -79,7 +83,7 @@ const RESPONSES_INCOMPLETE_FINISH = {
   [RESPONSES_INCOMPLETE_REASON.MAX_OUTPUT_TOKENS]: OPENAI_FINISH.LENGTH,
 };
 function inspectResponsesEvent(obj) {
-  let content = false, finishReason = null;
+  let content = false, finishReason = null, error = null;
   switch (obj.type) {
     case RESPONSES_EVENT.OUTPUT_TEXT_DELTA:
     case RESPONSES_EVENT.FUNCTION_CALL_ARGUMENTS_DELTA:
@@ -101,16 +105,22 @@ function inspectResponsesEvent(obj) {
       break;
     case RESPONSES_EVENT.FAILED:
       finishReason = RESPONSES_STATUS.FAILED;
+      error = normalizeStreamError(obj.response?.error || obj.error || obj.response || obj);
       break;
   }
-  return { content, finishReason };
+  return { content, finishReason, error };
 }
 
 // Inspect one complete client-format SSE line (parsed with the shared parseSSELine) and report
 // whether it carries content and/or a finish reason. Non-data lines and "[DONE]" carry nothing.
 export function inspectSSELine(line) {
   const parsed = parseSSELine(line.trimStart());
-  if (!parsed || parsed.done) return { content: false, finishReason: null };
+  if (!parsed || parsed.done) return { content: false, finishReason: null, error: null };
+  // OpenAI-compatible error frames (and some upstreams' in-band errors) carry
+  // a top-level `error` object instead of choices/content.
+  if (parsed.error) {
+    return { content: false, finishReason: null, error: normalizeStreamError(parsed.error) };
+  }
   if (typeof parsed.type === "string" && !Array.isArray(parsed.choices)) {
     return parsed.type.startsWith(RESPONSES_EVENT_PREFIX) ? inspectResponsesEvent(parsed) : inspectClaudeEvent(parsed);
   }
@@ -119,19 +129,21 @@ export function inspectSSELine(line) {
     if (deltaHasClientContent(choice.delta || choice.message || {})) content = true;
     if (choice.finish_reason) finishReason = choice.finish_reason;
   }
-  return { content, finishReason };
+  return { content, finishReason, error: null };
 }
 
 // Scan the COMPLETE lines of a decoded SSE buffer and update the running decision.
 // The trailing fragment (a line still being received) is not parsed — it is returned in
 // `state.pending` for the caller to prepend to the next chunk. `sawContent` latches true.
-export function scanSSEBuffer(text, state = { sawContent: false, finishReason: null }) {
+export function scanSSEBuffer(text, state = { sawContent: false, finishReason: null, error: null }) {
   const lines = text.split("\n");
   state.pending = lines.pop();
   for (const line of lines) {
     const info = inspectSSELine(line);
     if (info.content) state.sawContent = true;
     if (info.finishReason) state.finishReason = info.finishReason;
+    // The first terminal error wins; a later generic frame must not replace it.
+    if (info.error && !state.error) state.error = info.error;
   }
   return state;
 }
@@ -157,7 +169,7 @@ export async function peekStreamForContent(body, { deadlineMs = EMPTY_PEEK_DEADL
   const reader = body.getReader();
   const decoder = new TextDecoder();
   const headChunks = [];
-  const state = { sawContent: false, finishReason: null };
+  const state = { sawContent: false, finishReason: null, error: null };
   let textBuf = "";
 
   // Clamp: 0 / NaN / negative would otherwise disable the timeout and let a stalled-but-open
@@ -210,12 +222,18 @@ export async function peekStreamForContent(body, { deadlineMs = EMPTY_PEEK_DEADL
     pendingRead = null;
     if (done) {
       if (textBuf) scanSSEBuffer(textBuf + "\n", state); // final line without a trailing newline
+      if (state.error) {
+        return settle({ outcome: "error", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: state.finishReason, error: state.error, status: state.error.status, retryAfterMs: state.error.retryAfterMs });
+      }
       return settle({ outcome: state.sawContent ? "content" : "empty", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: state.finishReason });
     }
     headChunks.push(value);
     textBuf += decoder.decode(value, { stream: true });
     scanSSEBuffer(textBuf, state);
     textBuf = state.pending; // only the not-yet-complete line carries over
+    if (state.error) {
+      return settle({ outcome: "error", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: state.finishReason, error: state.error, status: state.error.status, retryAfterMs: state.error.retryAfterMs });
+    }
     if (state.sawContent) {
       return settle({ outcome: "content", timedOut: false, head: headChunks, reader, pendingRead: null, finishReason: state.finishReason });
     }

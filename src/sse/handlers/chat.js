@@ -526,7 +526,16 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         }
       });
 
-      if (result.success) return result.response;
+      if (result.success) {
+        // A 2xx stream can still fail in-band (custom Responses providers send
+        // rate limits as response.failed after HTTP 200). Attach the provider id
+        // so the combo peek/retry path can resolve providerRetries for this
+        // actual node, not the user-visible prefix.
+        try {
+          result.response.retrySignal = { providerId: provider, status: null, retryAfterMs: 0 };
+        } catch { /* Response is extensible in practice; never fail the request */ }
+        return result.response;
+      }
 
       // Client cancelled during the attempt: stop here so the quota refresh and
       // account-lock paths below never run for a request nobody is waiting on.

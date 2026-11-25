@@ -1,4 +1,5 @@
 import { FORMATS } from "./formats.js";
+import { formatStreamErrorForClient } from "./concerns/streamError.js";
 import { ensureToolCallIds, fixMissingToolResponses } from "./concerns/toolCall.js";
 import { prepareClaudeRequest, ensureTrailingUserTurn } from "./formats/claude.js";
 import { cloakClaudeTools, decloakStreamChunk } from "../utils/claudeCloaking.js";
@@ -183,6 +184,12 @@ export function translateRequest(sourceFormat, targetFormat, model, body, stream
 // Translate response chunk: target -> openai -> source
 export function translateResponse(targetFormat, sourceFormat, chunk, state) {
   ensureInitialized();
+  // A translator may mark an upstream stream failure. Render it once in the
+  // client's native error shape instead of passing it through the normal
+  // content pipeline (and never as assistant text).
+  if (chunk && chunk.__streamError) {
+    return [formatStreamErrorForClient(chunk.__streamError, sourceFormat)];
+  }
   // If same format, return as-is — except the tool name may still be cloaked:
   // translateRequest() suffixes client tools for OAuth-cloaked Claude providers
   // even when no format conversion is needed, so streamed tool_use blocks must
@@ -209,7 +216,10 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
   if (directFn) {
     const converted = directFn(chunk, state);
     const directResults = converted ? (Array.isArray(converted) ? converted : [converted]) : [];
-    return restoreToolNames(directResults, state?.toolNameMap);
+    const rendered = directResults.map((item) =>
+      item?.__streamError ? formatStreamErrorForClient(item.__streamError, sourceFormat) : item
+    );
+    return restoreToolNames(rendered, state?.toolNameMap);
   }
 
   // Step 1: target -> openai (if target is not openai)
@@ -239,6 +249,12 @@ export function translateResponse(targetFormat, sourceFormat, chunk, state) {
       results = finalResults;
     }
   }
+
+  // A Responses (or other provider) translator marks upstream stream errors
+  // with __streamError. Render the marker in the client's format, never leak it.
+  results = results.map((item) =>
+    item?.__streamError ? formatStreamErrorForClient(item.__streamError, sourceFormat) : item
+  );
 
   results = restoreToolNames(results, state?.toolNameMap);
 

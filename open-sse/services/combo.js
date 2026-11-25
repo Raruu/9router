@@ -4,13 +4,14 @@
 
 import { checkFallbackError, formatRetryAfter } from "./accountFallback.js";
 import { unavailableResponse } from "../utils/error.js";
-import { isRetryableStatus, MAX_RETRY_WAIT_MS, RETRY_MODE_PER_KEY } from "../config/retries.js";
+import { isRetryableStatus, MAX_RETRY_WAIT_MS, MIN_RETRY_BACKOFF_MS, RETRY_MODE_PER_KEY } from "../config/retries.js";
 import { HTTP_STATUS } from "../config/runtimeConfig.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { parseModel } from "./model.js";
 import { extractTextContent } from "../translator/formats/gemini.js";
 import { estimateRequestTokens, contextFitBudget } from "../utils/tokenEstimate.js";
 import { isAborted, sleepUnlessAborted, abortedResponse } from "../utils/abort.js";
+import { classifyStreamErrorStatus } from "../translator/concerns/streamError.js";
 import { peekStreamForContent, reconstructStream, isNoRetryFinish } from "./emptyFailover.js";
 import {
   getStickyComboModel,
@@ -37,7 +38,17 @@ async function peekComboResponse(result, log, signal = null) {
     statusText: result.statusText,
     headers: result.headers,
   });
-  return { outcome: peeked.outcome, finishReason: peeked.finishReason, timedOut: peeked.timedOut, response };
+  return {
+    outcome: peeked.outcome,
+    finishReason: peeked.finishReason,
+    timedOut: peeked.timedOut,
+    response,
+    ...(peeked.error ? {
+      error: peeked.error,
+      status: peeked.status || peeked.error.status || classifyStreamErrorStatus(peeked.error),
+      retryAfterMs: peeked.retryAfterMs || peeked.error.retryAfterMs || 0,
+    } : {}),
+  };
 }
 
 // Hard capabilities = input modalities; missing one drops request data (e.g. image
@@ -688,6 +699,53 @@ export async function handleComboChat({
           }
           log.info("COMBO", `Model ${modelStr} succeeded${peeked.timedOut ? " (peek deadline; committed)" : ""}`);
           return peeked.response;
+        }
+
+        if (peeked.outcome === "error") {
+          const streamError = peeked.error || { message: "Upstream stream failed", status: peeked.status };
+          const streamStatus = peeked.status || streamError.status || classifyStreamErrorStatus(streamError);
+          const providerId = result.retrySignal?.providerId || parseModel(modelStr).provider;
+          const retrySignal = {
+            providerId,
+            status: streamStatus,
+            retryAfterMs: peeked.retryAfterMs || streamError.retryAfterMs || 0,
+          };
+          const retryConfig = providerId
+            ? getMemberRetryConfig(resolveMemberRetries, { retrySignal })
+            : null;
+
+          if (retryConfig && attempt < retryConfig.tries) {
+            // A 200 stream error has no account-lock cooldown to borrow. Wait at
+            // least 1s (doubling) so a per-minute token-rate limit can recover.
+            const waitMs = retrySignal.retryAfterMs
+              || Math.min(retryConfig.maxBackoffMs, MIN_RETRY_BACKOFF_MS * 2 ** attempt);
+            if (waitMs <= retryConfig.maxBackoffMs) {
+              attempt += 1;
+              log.info("COMBO", `↻ Model ${modelStr} stream error ${streamStatus}, retry ${attempt}/${retryConfig.tries} after ${formatWaitMs(waitMs)}`);
+              try { await peeked.response?.body?.cancel?.(); } catch { /* already closed */ }
+              if (waitMs > 0 && !(await sleepUnlessAborted(waitMs, signal))) {
+                log.info("COMBO", `Client aborted during the ${modelStr} retry wait — stopping retries`);
+                return abortedResponse();
+              }
+              continue;
+            }
+            log.warn("COMBO", `↻ Model ${modelStr} stream error ${streamStatus}, retry skipped (wait ${formatWaitMs(waitMs)} > max backoff ${formatWaitMs(retryConfig.maxBackoffMs)}) → next`);
+          }
+
+          const isLast = i === rotatedModels.length - 1;
+          if (isLast) {
+            log.warn("COMBO", `Model ${modelStr} stream error (${streamStatus}) — last candidate, returning as-is`);
+            return peeked.response;
+          }
+          if (comboStrategy === "smart" && sessionId && modelStr === activeStickyModel) {
+            clearStickyComboSession(comboName, sessionId);
+          }
+          log.warn("COMBO", `Model ${modelStr} stream error (${streamStatus}) — falling through to next candidate`);
+          try { await peeked.response?.body?.cancel?.(); } catch { /* already closed */ }
+          lastError = streamError.message || `stream error ${streamStatus}`;
+          if (!lastStatus) lastStatus = streamStatus;
+          advancing = true;
+          continue;
         }
 
         // Empty generation. Fall through to the next candidate unless this is a legitimately
