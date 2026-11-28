@@ -247,6 +247,7 @@ export async function getProviderCredentials(provider, excludeConnectionIds = nu
       connectionId: connection.id,
       // Include current status for optimization check
       testStatus: connection.testStatus,
+      alwaysUnlock: connection.alwaysUnlock === true,
       lastError: connection.lastError,
       // Pass full connection for clearAccountError to read modelLock_* keys
       _connection: connection
@@ -305,6 +306,27 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   if (!shouldFallback) return { shouldFallback: false, cooldownMs: 0 };
 
   const reason = typeof errorText === "string" ? errorText.slice(0, 200) : "Provider error";
+  const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
+
+  // Per-key "Always unlock": keep the failure visible, but never persist a
+  // model lock, unavailable status, rateLimitedUntil, or backoff growth. The
+  // computed (and combo-capped) cooldown is still returned so the caller can
+  // honor Combo Retries before retrying this key.
+  if (conn?.alwaysUnlock === true) {
+    await updateProviderConnection(connectionId, {
+      lastError: reason,
+      errorCode: status,
+      lastErrorAt: new Date().toISOString(),
+    });
+    log.info("AUTH", `${connName} always-unlock: ${Math.round(cooldownMs / 1000)}s cooldown not persisted [${status}]`);
+
+    if (provider && status && reason) {
+      console.error(`❌ ${providerDisplayLabel(provider, conn?.providerSpecificData)} [${status}]: ${reason}`);
+    }
+
+    return { shouldFallback: true, cooldownMs };
+  }
+
   const lockUpdate = buildModelLockUpdate(githubResetAtMs ? null : model, cooldownMs);
 
   await updateProviderConnection(connectionId, {
@@ -317,7 +339,6 @@ export async function markAccountUnavailable(connectionId, status, errorText, pr
   });
 
   const lockKey = Object.keys(lockUpdate)[0];
-  const connName = conn?.displayName || conn?.name || conn?.email || connectionId.slice(0, 8);
   log.warn("AUTH", `${connName} locked ${lockKey} for ${Math.round(cooldownMs / 1000)}s [${status}]`);
 
   if (provider && status && reason) {

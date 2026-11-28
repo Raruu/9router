@@ -107,6 +107,23 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe("always-unlock terminal retry signal", () => {
+  it("uses the failure cooldown even though no account lock was written", async () => {
+    mocks.getProviderCredentials
+      .mockResolvedValueOnce(cred("conn-1"))
+      .mockResolvedValue(null);
+    mocks.handleChatCore.mockResolvedValue(fail429());
+    mocks.markAccountUnavailable.mockResolvedValue({ shouldFallback: true, cooldownMs: 4000 });
+
+    const res = await handleChat(chatRequest("p1/m1"));
+
+    expect(res.status).toBe(429);
+    expect(res.retrySignal).toEqual({ providerId: "p1", status: 429, retryAfterMs: 4000 });
+    expect(mocks.handleChatCore).toHaveBeenCalledTimes(1);
+    expect(mocks.markAccountUnavailable).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe("per-key combo retries", () => {
   it("retries the same key in place, then rotates to the next key", async () => {
     vi.useFakeTimers();

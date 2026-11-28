@@ -28,11 +28,14 @@ vi.mock("next/server", () => ({
 vi.mock("@/models", () => ({
   getProviderConnectionById: mocks.getProviderConnectionById,
   updateProviderConnection: mocks.updateProviderConnection,
+  getProxyPoolById: vi.fn(async () => null),
+  deleteProviderConnection: vi.fn(async () => true),
 }));
 
 const { POST, MANUAL_LOCK_MIN_MS, MANUAL_LOCK_MAX_MS } = await import(
   "../../src/app/api/providers/[id]/lock/route.js"
 );
+const { PUT } = await import("../../src/app/api/providers/[id]/route.js");
 
 const req = (body) => ({ json: async () => body });
 const params = (id) => Promise.resolve({ id });
@@ -103,6 +106,41 @@ describe("connection lock route", () => {
       const res = await POST(req({ action: "lock", durationMs }), { params: params("conn-1") });
       expect(res.status).toBe(400);
     }
+    expect(mocks.updateProviderConnection).not.toHaveBeenCalled();
+  });
+
+  it("always unlock clears every lock and resets health state", async () => {
+    mocks.state.connection = {
+      ...mocks.state.connection,
+      apiKey: "secret",
+      modelLock___all: new Date(Date.now() + HOUR).toISOString(),
+      modelLock_glm: new Date(Date.now() + HOUR).toISOString(),
+      testStatus: "unavailable",
+      lastError: "boom",
+      errorCode: 429,
+      backoffLevel: 7,
+      rateLimitedUntil: new Date(Date.now() + HOUR).toISOString(),
+    };
+
+    const res = await PUT(req({ alwaysUnlock: true }), { params: params("conn-1") });
+
+    expect(res.status).toBe(200);
+    const written = mocks.state.connection;
+    expect(written.alwaysUnlock).toBe(true);
+    expect(written.modelLock___all).toBeNull();
+    expect(written.modelLock_glm).toBeNull();
+    expect(written.testStatus).toBe("active");
+    expect(written.lastError).toBeNull();
+    expect(written.errorCode).toBeNull();
+    expect(written.rateLimitedUntil).toBeNull();
+    expect(written.backoffLevel).toBe(0);
+    expect(isModelLockActive(written, null)).toBe(false);
+    expect(res.body.connection.apiKey).toBeUndefined();
+  });
+
+  it("rejects a non-boolean always-unlock value", async () => {
+    const res = await PUT(req({ alwaysUnlock: "yes" }), { params: params("conn-1") });
+    expect(res.status).toBe(400);
     expect(mocks.updateProviderConnection).not.toHaveBeenCalled();
   });
 

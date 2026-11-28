@@ -6,6 +6,7 @@ import Modal from "@/shared/components/Modal";
 import Input from "@/shared/components/Input";
 import Button from "@/shared/components/Button";
 import Badge from "@/shared/components/Badge";
+import Toggle from "@/shared/components/Toggle";
 import { isOpenAICompatibleProvider, isAnthropicCompatibleProvider, AI_PROVIDERS } from "@/shared/constants/providers";
 import Select from "@/shared/components/Select";
 
@@ -14,6 +15,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
     name: "",
     priority: 1,
     apiKey: "",
+    alwaysUnlock: false,
   });
   const [azureData, setAzureData] = useState({
     azureEndpoint: "",
@@ -37,6 +39,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
         name: connection.name || "",
         priority: connection.priority || 1,
         apiKey: "",
+        alwaysUnlock: connection.alwaysUnlock === true,
       });
       // Load Azure-specific data if present
       if (connection.provider === "azure" && connection.providerSpecificData) {
@@ -143,6 +146,7 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
       const updates = {
         name: formData.name,
         priority: formData.priority,
+        alwaysUnlock: formData.alwaysUnlock === true,
       };
       if (!isOAuth && formData.apiKey) {
         updates.apiKey = formData.apiKey;
@@ -228,6 +232,20 @@ export default function EditConnectionModal({ isOpen, connection, proxyPools, on
           value={formData.priority}
           onChange={(e) => setFormData({ ...formData, priority: Number.parseInt(e.target.value, 10) || 1 })}
         />
+
+        <div className="flex items-start justify-between gap-3 rounded-lg border border-border bg-sidebar/40 p-3">
+          <div className="min-w-0">
+            <p className="text-sm font-medium">Always unlock</p>
+            <p className="text-xs text-text-muted">
+              Skip automatic cooldowns and model locks for this key. Combo Retries still uses its configured backoff. Manual locks still apply.
+            </p>
+          </div>
+          <Toggle
+            checked={formData.alwaysUnlock}
+            onChange={(checked) => setFormData({ ...formData, alwaysUnlock: checked })}
+            title="Always unlock this connection"
+          />
+        </div>
 
         {!isOAuth && (
           <>
@@ -377,6 +395,7 @@ EditConnectionModal.propTypes = {
     email: PropTypes.string,
     priority: PropTypes.number,
     authType: PropTypes.string,
+    alwaysUnlock: PropTypes.bool,
     provider: PropTypes.string,
     providerSpecificData: PropTypes.object,
   }),
