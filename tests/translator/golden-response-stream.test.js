@@ -146,10 +146,17 @@ describe("GOLDEN response stream: OpenAI-Responses (codex) → OpenAI", () => {
     expect(runStream(FORMATS.OPENAI_RESPONSES, FORMATS.OPENAI, events)).toMatchSnapshot();
   });
 
-  it("error event → error chunk (fallback id/created)", () => {
-    const events = [
+  it("error event → client-format error frame, never assistant content", () => {
+    const state = initState(FORMATS.OPENAI);
+    const out = translateResponse(
+      FORMATS.OPENAI_RESPONSES,
+      FORMATS.OPENAI,
       { type: "error", error: { message: "model_not_found" } },
-    ];
-    expect(runStream(FORMATS.OPENAI_RESPONSES, FORMATS.OPENAI, events)).toMatchSnapshot();
+      state,
+    );
+    expect(out).toEqual([
+      { error: { message: "model_not_found", type: "upstream_error" } },
+    ]);
+    expect(state.error).toMatchObject({ message: "model_not_found", status: 404 });
   });
 });

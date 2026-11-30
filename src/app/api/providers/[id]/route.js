@@ -7,6 +7,7 @@ import {
 } from "@/models";
 import { toProviderConnectionResponse, usesAwsCredentialForm } from "@/lib/providerConnectionResponse";
 import { closeAntigravityConnection } from "open-sse/services/antigravityConnectionLimit.js";
+import { buildClearModelLocksUpdate } from "open-sse/services/accountFallback.js";
 
 function normalizeProxyConfig(body = {}) {
   const hasAnyProxyField =
@@ -93,12 +94,17 @@ export async function PUT(request, { params }) {
       testStatus,
       lastError,
       lastErrorAt,
-      providerSpecificData
+      providerSpecificData,
+      alwaysUnlock
     } = body;
 
     const existing = await getProviderConnectionById(id);
     if (!existing) {
       return NextResponse.json({ error: "Connection not found" }, { status: 404 });
+    }
+
+    if (alwaysUnlock !== undefined && typeof alwaysUnlock !== "boolean") {
+      return NextResponse.json({ error: "alwaysUnlock must be a boolean" }, { status: 400 });
     }
 
     const proxyConfig = normalizeProxyConfig(body);
@@ -157,6 +163,21 @@ export async function PUT(request, { params }) {
         } else {
           updateData.providerSpecificData.proxyPoolId = proxyPoolResult.proxyPoolId;
         }
+      }
+    }
+
+    if (alwaysUnlock !== undefined) {
+      updateData.alwaysUnlock = alwaysUnlock;
+      // Turning the policy on is also an explicit unlock: clear every stale
+      // model lock and reset health so the key can serve immediately.
+      if (alwaysUnlock) {
+        Object.assign(updateData, buildClearModelLocksUpdate(existing));
+        updateData.testStatus = "active";
+        updateData.lastError = null;
+        updateData.lastErrorAt = null;
+        updateData.errorCode = null;
+        updateData.rateLimitedUntil = null;
+        updateData.backoffLevel = 0;
       }
     }
 

@@ -261,6 +261,93 @@ describe("combo retry account lock backoff", () => {
     }
   });
 
+  it("does not persist a cooldown for an always-unlock key but returns the capped backoff", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-11T00:00:00.000Z"));
+    try {
+      authMocks.getProviderConnections.mockResolvedValue([{
+        id: "custom-a",
+        provider: "custom",
+        name: "custom-a",
+        alwaysUnlock: true,
+        backoffLevel: 5,
+      }]);
+      authMocks.updateProviderConnection.mockClear();
+
+      const result = await markAccountUnavailable(
+        "custom-a", 429, "rate limit", "custom", "model-a", null,
+        { maxBackoffMs: 4000, retryableStatuses: [429, 502, 503, 504] },
+      );
+
+      expect(result).toEqual({ shouldFallback: true, cooldownMs: 4000 });
+      expect(authMocks.updateProviderConnection).toHaveBeenCalledTimes(1);
+      const patch = authMocks.updateProviderConnection.mock.calls[0][1];
+      expect(patch).toMatchObject({
+        lastError: "rate limit",
+        errorCode: 429,
+        lastErrorAt: "2026-09-11T00:00:00.000Z",
+      });
+      expect(patch).not.toHaveProperty("modelLock_model-a");
+      expect(patch).not.toHaveProperty("testStatus");
+      expect(patch).not.toHaveProperty("backoffLevel");
+      expect(patch).not.toHaveProperty("rateLimitedUntil");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns the full cooldown for a non-retryable always-unlock failure without writing a lock", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-11T00:00:00.000Z"));
+    try {
+      authMocks.getProviderConnections.mockResolvedValue([{
+        id: "custom-a",
+        provider: "custom",
+        name: "custom-a",
+        alwaysUnlock: true,
+        backoffLevel: 0,
+      }]);
+      authMocks.updateProviderConnection.mockClear();
+
+      const result = await markAccountUnavailable(
+        "custom-a", 401, "unauthorized", "custom", "model-a", null,
+        { maxBackoffMs: 4000, retryableStatuses: [429, 502, 503, 504] },
+      );
+
+      expect(result).toEqual({ shouldFallback: true, cooldownMs: 2 * 60 * 1000 });
+      const patch = authMocks.updateProviderConnection.mock.calls[0][1];
+      expect(patch).not.toHaveProperty("modelLock_model-a");
+      expect(patch).not.toHaveProperty("testStatus");
+      expect(patch).not.toHaveProperty("backoffLevel");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("does not write an exact-reset lock for an always-unlock key", async () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-09-11T00:00:00.000Z"));
+    try {
+      authMocks.getProviderConnections.mockResolvedValue([{
+        id: "custom-a",
+        provider: "custom",
+        name: "custom-a",
+        alwaysUnlock: true,
+      }]);
+      authMocks.updateProviderConnection.mockClear();
+
+      const result = await markAccountUnavailable(
+        "custom-a", 429, "quota", "custom", "model-a", Date.now() + 120_000,
+        { maxBackoffMs: 4000 },
+      );
+
+      expect(result).toEqual({ shouldFallback: true, cooldownMs: 120_000 });
+      expect(authMocks.updateProviderConnection.mock.calls[0][1]).not.toHaveProperty("modelLock_model-a");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the full transient lock when the status is outside the only scope", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-11T00:00:00.000Z"));

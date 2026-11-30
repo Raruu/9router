@@ -102,6 +102,19 @@ describe("non-streaming SSE errors", () => {
     expect(saveRequestUsage).toHaveBeenCalledOnce();
   });
 
+  it("maps a 200 Responses JSON error body to a retryable status", async () => {
+    const ctx = context(
+      JSON.stringify({ error: { code: "rate_limit_exceeded", message: "exceeded token rate limit" } }),
+      FORMATS.OPENAI,
+      "application/json",
+    );
+    ctx.targetFormat = FORMATS.OPENAI_RESPONSES;
+    const result = await handleNonStreamingResponse(ctx);
+
+    expectFailed(ctx, result, 429);
+    expect((await result.response.json()).error.message).toBe("exceeded token rate limit");
+  });
+
   it("retains the existing error for an unparseable SSE body", async () => {
     const ctx = context("data: [DONE]\n\n");
     const result = await handleNonStreamingResponse(ctx);

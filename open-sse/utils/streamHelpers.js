@@ -40,6 +40,10 @@ export function parseSSELine(line, format = null) {
 
 // Check if chunk has valuable content (not empty)
 export function hasValuableContent(chunk, format) {
+  // Error frames are terminal payloads, not empty content. Keep them even
+  // though they have no choices[] array.
+  if (chunk?.error) return true;
+
   // OpenAI format
   if (format === FORMATS.OPENAI && chunk.choices?.[0]?.delta) {
     const delta = chunk.choices[0].delta;

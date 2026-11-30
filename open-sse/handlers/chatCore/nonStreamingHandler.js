@@ -14,6 +14,7 @@ import { decloakToolNames } from "../../utils/claudeCloaking.js";
 import { applyResponseModelOverride } from "../../utils/responseModel.js";
 import { restoreToolNames } from "../../utils/opencodeFingerprint.js";
 import { ROLE, RESPONSES_ITEM } from "../../translator/schema/index.js";
+import { normalizeStreamError } from "../../translator/concerns/streamError.js";
 
 /**
  * Convert an OpenAI Chat Completions non-streaming response body into the
@@ -248,12 +249,9 @@ export async function handleNonStreamingResponse({ providerResponse, provider, d
       return createErrorResult(HTTP_STATUS.BAD_GATEWAY, "Invalid SSE response for non-streaming request");
     }
     if (parsed.error) {
-      const upstreamStatus = Number(parsed.error.status);
-      const status = Number.isInteger(upstreamStatus) && upstreamStatus >= 400 && upstreamStatus <= 599
-        ? upstreamStatus
-        : HTTP_STATUS.BAD_GATEWAY;
-      appendLog({ status: `FAILED ${status}` });
-      return createErrorResult(status, parsed.error.message || "Upstream SSE stream failed");
+      const normalized = normalizeStreamError(parsed.error);
+      appendLog({ status: `FAILED ${normalized.status}` });
+      return createErrorResult(normalized.status, normalized.message || "Upstream SSE stream failed");
     }
     responseBody = parsed;
   } else {
@@ -270,6 +268,15 @@ export async function handleNonStreamingResponse({ providerResponse, provider, d
   // bare OpenAI body and usage tracking sees data.usage. No-op unless the
   // provider opts in via transport.quirks.clineEnvelope.
   responseBody = unwrapClineEnvelope(responseBody, provider);
+
+  // Custom Responses providers can return HTTP 200 with a top-level error body
+  // (rate limit, invalid model) instead of a 4xx. Surface it as a real failure
+  // so the normal account/retry path handles it.
+  if (targetFormat === FORMATS.OPENAI_RESPONSES && responseBody?.error) {
+    const normalized = normalizeStreamError(responseBody.error);
+    appendLog({ status: `FAILED ${normalized.status}` });
+    return createErrorResult(normalized.status, normalized.message || "Upstream response failed");
+  }
 
   reqLogger.logProviderResponse(providerResponse.status, providerResponse.statusText, providerResponse.headers, responseBody);
   if (onRequestSuccess) {

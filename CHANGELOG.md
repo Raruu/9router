@@ -1,3 +1,11 @@
+# v0.5.123-2 (2026-11-29)
+
+## Features
+- **Providers**: add a per-key **Always unlock** toggle. Enabling it clears existing automatic locks and suppresses new `modelLock_*` / `rateLimitedUntil` / `testStatus: unavailable` cooldowns while still recording the last error for diagnostics. Combo Retries keeps its configured backoff (the capped failure cooldown is carried in the retry signal), and explicit manual locks still apply.
+
+## Fixes
+- **Combo / Responses API**: custom OpenAI-compatible providers using the Responses API return rate limits as `response.failed`/`error` events after HTTP 200. These are now surfaced as client error frames instead of `[Error]` assistant text, and same-member Combo Retries now applies the configured backoff. Non-streaming 200 Responses error bodies fail normally as well.
+
 # v0.5.123-1 (2026-11-23)
 
 Merged upstream v0.5.123 into the fork. This section includes the full upstream

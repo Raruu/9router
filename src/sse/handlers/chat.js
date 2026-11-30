@@ -410,6 +410,10 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
   let lastError = null;
   let lastStatus = null;
   let lastHeaders = null;
+  // Cooldown computed by the last failed attempt. Always-unlock keys persist no
+  // lock, so this is what keeps Combo Retries' backoff intact at the terminal
+  // "no more accounts" response.
+  let lastFailureCooldownMs = 0;
 
   while (true) {
     if (isAborted(clientSignal)) return abortedResponse();
@@ -440,12 +444,18 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         errorResponse(lastStatus || HTTP_STATUS.SERVICE_UNAVAILABLE, lastError || "All accounts unavailable", lastHeaders),
         provider,
         lastStatus,
-        resolveRetryWaitMs(null, lastStatus, lastError)
+        lastFailureCooldownMs > 0
+          ? lastFailureCooldownMs
+          : resolveRetryWaitMs(null, lastStatus, lastError)
       );
     }
 
     // Account selection shown in the unified "▶" line (acc:...)
     const refreshedCredentials = await checkAndRefreshToken(provider, credentials);
+    // Per-key policy: never persist an automatic cooldown for this connection.
+    // Manual locks remain effective (they are stored independently).
+    const alwaysUnlock = refreshedCredentials?.alwaysUnlock === true
+      || refreshedCredentials?._connection?.alwaysUnlock === true;
 
     // Ensure real project ID is available for providers that need it (P0 fix: cold miss)
     if ((provider === "antigravity" || provider === "gemini-cli") && !refreshedCredentials.projectId) {
@@ -526,7 +536,16 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
         }
       });
 
-      if (result.success) return result.response;
+      if (result.success) {
+        // A 2xx stream can still fail in-band (custom Responses providers send
+        // rate limits as response.failed after HTTP 200). Attach the provider id
+        // so the combo peek/retry path can resolve providerRetries for this
+        // actual node, not the user-visible prefix.
+        try {
+          result.response.retrySignal = { providerId: provider, status: null, retryAfterMs: 0 };
+        } catch { /* Response is extensible in practice; never fail the request */ }
+        return result.response;
+      }
 
       // Client cancelled during the attempt: stop here so the quota refresh and
       // account-lock paths below never run for a request nobody is waiting on.
@@ -545,7 +564,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
       // Antigravity 409/429: refresh live quota to get exact resetAt before locking
       let quotaResetMs = null;
       let resetsAtMs = result.resetsAtMs;
-      if (provider === "antigravity" && (result.status === 409 || result.status === 429)) {
+      if (provider === "antigravity" && !alwaysUnlock && (result.status === 409 || result.status === 429)) {
         quotaResetMs = await handleAntigravityQuotaError(
           credentials.connectionId, result.status, model,
           refreshedCredentials.accessToken, credentials.providerSpecificData
@@ -555,7 +574,7 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
 
       // Exhausted Antigravity model is blocked only in RAM cache until upstream resetAt.
       // Do not persist a modelLock_* for this path.
-      const failure = provider === "antigravity" && quotaResetMs
+      const failure = provider === "antigravity" && !alwaysUnlock && quotaResetMs
         ? { shouldFallback: true, cooldownMs: 0 }
         : await markAccountUnavailable(
             credentials.connectionId,
@@ -568,6 +587,8 @@ async function handleSingleModelChat(body, modelStr, clientRawRequest = null, re
               ? { maxBackoffMs: providerRetryConfig.maxBackoffMs, retryableStatuses: providerRetryConfig.statuses }
               : {},
           );
+
+      lastFailureCooldownMs = Number.isFinite(failure.cooldownMs) ? failure.cooldownMs : 0;
 
       if (!failure.shouldFallback) return withRetrySignal(result.response, provider, result.status, 0);
 
