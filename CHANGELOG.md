@@ -1,4 +1,8 @@
-# v0.5.128 (2026-12-05)
+# v0.5.128-1 (2026-12-07)
+
+Merged upstream v0.5.128 into the fork. This section includes the full upstream
+release notes and the fork-side merge work.
+
 
 ## Features
 - **RTK**: add pytest and `go test -json` filters that keep failures verbatim (whole FAILURES/ERRORS section, every line of a failed test, package and build errors) while dropping passing output; normalize ANSI/OSC, carriage-return redraws and trailing blanks upstream-style, and exempt Read/read_file/view results so a later Edit still matches the bytes on disk.
@@ -30,6 +34,15 @@
 - **CLI**: default Claude Code Sonnet to `claude-sonnet-5-5` ahead of the 4.5 retirement.
 - **Dashboard**: persist the chosen language in the browser and fall back to the cookie, then English.
 - **Build**: re-export `getCodexUsage` so the CLI build resolves the import used by Codex quota recovery.
+
+## Fork merge notes
+- **Providers**: kept the per-key **Always unlock** policy. It still suppresses automatic cooldowns/model locks while carrying the capped failure cooldown through Combo Retries; explicit manual locks still apply.
+- **Responses API**: kept the custom-provider stream-error handling that turns HTTP 200 `response.failed`/`error` events into real errors and lets Combo Retries apply their configured backoff. Non-streaming 200 error bodies also fail normally.
+- **Thinking controls**: kept the Chat-Completions-only `thinkingParam` setting and the Responses `reasoning:{effort,summary:"auto"}` nesting.
+- **Model selection**: kept Cline/ClinePass on the configured catalog, the typed custom-model fields, and upstream `upstreamModelId` persistence.
+- **Claude identity**: adopted upstream Claude Code 2.1.337, its measured beta flags, native tool-name handling and header shaping; the CLI identity fallback is aligned to 2.1.337.
+- **Pricing**: retained the fork's Model Catalog precedence and “Enforce catalog pricing” behavior while adopting upstream long-context rates, 1-hour cache-write billing and models.dev catalog prices.
+- **Baselines/tests**: regenerated the provider baseline for the new Claude identity; the full suite is 5,654 passed, 17 known failures, 27 pending and 1 todo.
 
 # v0.5.123-2 (2026-11-29)
 
