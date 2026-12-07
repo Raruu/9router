@@ -374,58 +374,55 @@ exports[`GOLDEN buildHeaders (default executor providers) > claude → headers (
 {
   "apiKey": {
     "Accept": "text/event-stream",
-    "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+    "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
     "Anthropic-Dangerous-Direct-Browser-Access": "true",
     "Anthropic-Version": "2023-06-01",
     "Content-Type": "application/json",
-    "User-Agent": "claude-cli/2.1.323 (external, sdk-cli)",
+    "User-Agent": "claude-cli/2.1.337 (external, cli)",
     "X-App": "cli",
     "X-Stainless-Arch": "arm64",
-    "X-Stainless-Helper-Method": "stream",
     "X-Stainless-Lang": "js",
     "X-Stainless-Os": "MacOS",
-    "X-Stainless-Package-Version": "0.80.0",
+    "X-Stainless-Package-Version": "0.128.0",
     "X-Stainless-Retry-Count": "0",
     "X-Stainless-Runtime": "node",
-    "X-Stainless-Runtime-Version": "v24.14.0",
+    "X-Stainless-Runtime-Version": "v26.12.1",
     "X-Stainless-Timeout": "600",
     "x-api-key": "<CRED>",
   },
   "nonStream": {
-    "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+    "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
     "Anthropic-Dangerous-Direct-Browser-Access": "true",
     "Anthropic-Version": "2023-06-01",
     "Content-Type": "application/json",
-    "User-Agent": "claude-cli/2.1.323 (external, sdk-cli)",
+    "User-Agent": "claude-cli/2.1.337 (external, cli)",
     "X-App": "cli",
     "X-Stainless-Arch": "arm64",
-    "X-Stainless-Helper-Method": "stream",
     "X-Stainless-Lang": "js",
     "X-Stainless-Os": "MacOS",
-    "X-Stainless-Package-Version": "0.80.0",
+    "X-Stainless-Package-Version": "0.128.0",
     "X-Stainless-Retry-Count": "0",
     "X-Stainless-Runtime": "node",
-    "X-Stainless-Runtime-Version": "v24.14.0",
+    "X-Stainless-Runtime-Version": "v26.12.1",
     "X-Stainless-Timeout": "600",
     "x-api-key": "<CRED>",
   },
   "oauth": {
     "Accept": "text/event-stream",
-    "Anthropic-Beta": "claude-code-20250219,oauth-2025-04-20,interleaved-thinking-2025-05-14,context-management-2025-06-27,prompt-caching-scope-2026-01-05,advanced-tool-use-2025-11-20,effort-2025-11-24,structured-outputs-2025-12-15,fast-mode-2026-02-01,redact-thinking-2026-02-12,token-efficient-tools-2026-03-28",
+    "Anthropic-Beta": "claude-code-20250219,interleaved-thinking-2025-05-14,context-management-2025-06-27,per-turn-control-2026-07-01,mid-conversation-tool-changes-2026-07-01,inline-tools-2026-09-15,advisor-tool-2026-03-01,thinking-token-count-2026-05-13,advanced-tool-use-2025-11-20,effort-2025-11-24",
     "Anthropic-Dangerous-Direct-Browser-Access": "true",
     "Anthropic-Version": "2023-06-01",
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
-    "User-Agent": "claude-cli/2.1.323 (external, sdk-cli)",
+    "User-Agent": "claude-cli/2.1.337 (external, cli)",
     "X-App": "cli",
     "X-Stainless-Arch": "arm64",
-    "X-Stainless-Helper-Method": "stream",
     "X-Stainless-Lang": "js",
     "X-Stainless-Os": "MacOS",
-    "X-Stainless-Package-Version": "0.80.0",
+    "X-Stainless-Package-Version": "0.128.0",
     "X-Stainless-Retry-Count": "0",
     "X-Stainless-Runtime": "node",
-    "X-Stainless-Runtime-Version": "v24.14.0",
+    "X-Stainless-Runtime-Version": "v26.12.1",
     "X-Stainless-Timeout": "600",
   },
 }
@@ -438,10 +435,10 @@ exports[`GOLDEN buildHeaders (default executor providers) > cline → headers (a
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
     "HTTP-Referer": "https://cline.bot",
-    "User-Agent": "9Router/0.5.116-5",
+    "User-Agent": "9Router/0.5.128",
     "X-CLIENT-TYPE": "9router",
-    "X-CLIENT-VERSION": "0.5.116-5",
-    "X-CORE-VERSION": "0.5.116-5",
+    "X-CLIENT-VERSION": "0.5.128",
+    "X-CORE-VERSION": "0.5.128",
     "X-IS-MULTIROOT": "false",
     "X-PLATFORM": "linux",
     "X-PLATFORM-VERSION": "v24.11.1",
@@ -451,10 +448,10 @@ exports[`GOLDEN buildHeaders (default executor providers) > cline → headers (a
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
     "HTTP-Referer": "https://cline.bot",
-    "User-Agent": "9Router/0.5.116-5",
+    "User-Agent": "9Router/0.5.128",
     "X-CLIENT-TYPE": "9router",
-    "X-CLIENT-VERSION": "0.5.116-5",
-    "X-CORE-VERSION": "0.5.116-5",
+    "X-CLIENT-VERSION": "0.5.128",
+    "X-CORE-VERSION": "0.5.128",
     "X-IS-MULTIROOT": "false",
     "X-PLATFORM": "linux",
     "X-PLATFORM-VERSION": "v24.11.1",
@@ -465,10 +462,10 @@ exports[`GOLDEN buildHeaders (default executor providers) > cline → headers (a
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
     "HTTP-Referer": "https://cline.bot",
-    "User-Agent": "9Router/0.5.116-5",
+    "User-Agent": "9Router/0.5.128",
     "X-CLIENT-TYPE": "9router",
-    "X-CLIENT-VERSION": "0.5.116-5",
-    "X-CORE-VERSION": "0.5.116-5",
+    "X-CLIENT-VERSION": "0.5.128",
+    "X-CORE-VERSION": "0.5.128",
     "X-IS-MULTIROOT": "false",
     "X-PLATFORM": "linux",
     "X-PLATFORM-VERSION": "v24.11.1",
@@ -484,10 +481,10 @@ exports[`GOLDEN buildHeaders (default executor providers) > clinepass → header
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
     "HTTP-Referer": "https://cline.bot",
-    "User-Agent": "9Router/0.5.116-5",
+    "User-Agent": "9Router/0.5.128",
     "X-CLIENT-TYPE": "9router",
-    "X-CLIENT-VERSION": "0.5.116-5",
-    "X-CORE-VERSION": "0.5.116-5",
+    "X-CLIENT-VERSION": "0.5.128",
+    "X-CORE-VERSION": "0.5.128",
     "X-IS-MULTIROOT": "false",
     "X-PLATFORM": "linux",
     "X-PLATFORM-VERSION": "v24.11.1",
@@ -497,10 +494,10 @@ exports[`GOLDEN buildHeaders (default executor providers) > clinepass → header
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
     "HTTP-Referer": "https://cline.bot",
-    "User-Agent": "9Router/0.5.116-5",
+    "User-Agent": "9Router/0.5.128",
     "X-CLIENT-TYPE": "9router",
-    "X-CLIENT-VERSION": "0.5.116-5",
-    "X-CORE-VERSION": "0.5.116-5",
+    "X-CLIENT-VERSION": "0.5.128",
+    "X-CORE-VERSION": "0.5.128",
     "X-IS-MULTIROOT": "false",
     "X-PLATFORM": "linux",
     "X-PLATFORM-VERSION": "v24.11.1",
@@ -511,10 +508,10 @@ exports[`GOLDEN buildHeaders (default executor providers) > clinepass → header
     "Authorization": "Bearer <TOK>",
     "Content-Type": "application/json",
     "HTTP-Referer": "https://cline.bot",
-    "User-Agent": "9Router/0.5.116-5",
+    "User-Agent": "9Router/0.5.128",
     "X-CLIENT-TYPE": "9router",
-    "X-CLIENT-VERSION": "0.5.116-5",
-    "X-CORE-VERSION": "0.5.116-5",
+    "X-CLIENT-VERSION": "0.5.128",
+    "X-CORE-VERSION": "0.5.128",
     "X-IS-MULTIROOT": "false",
     "X-PLATFORM": "linux",
     "X-PLATFORM-VERSION": "v24.11.1",
@@ -554,15 +551,15 @@ exports[`GOLDEN buildHeaders (default executor providers) > codebuddy-cn → hea
     "X-Agent-Purpose": "conversation",
     "X-Agent-Runtime": "local-agent",
     "X-Agent-Type": "main",
-    "X-Conversation-ID": "016f6f97-cbd2-4665-95b7-d96ae40622bc",
-    "X-Conversation-Message-ID": "fe133414-9d08-42f1-9756-0c1d80b71d1a",
-    "X-Conversation-Request-ID": "fe133414-9d08-42f1-9756-0c1d80b71d1a",
+    "X-Conversation-ID": "aa07c671-f2f0-4698-8930-90a6349ac896",
+    "X-Conversation-Message-ID": "e25e3dd9-c09e-4582-a0f3-cd2396689ab0",
+    "X-Conversation-Request-ID": "e25e3dd9-c09e-4582-a0f3-cd2396689ab0",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Version": "5.9.3",
     "X-Product": "SaaS",
-    "X-Request-ID": "fe133414-9d08-42f1-9756-0c1d80b71d1a",
-    "X-Root-Request-ID": "fe133414-9d08-42f1-9756-0c1d80b71d1a",
+    "X-Request-ID": "e25e3dd9-c09e-4582-a0f3-cd2396689ab0",
+    "X-Root-Request-ID": "e25e3dd9-c09e-4582-a0f3-cd2396689ab0",
     "X-User-Id": "anonymous_t-APIKEY",
     "x-codebuddy-request": "1",
     "x-requested-with": "XMLHttpRequest",
@@ -576,15 +573,15 @@ exports[`GOLDEN buildHeaders (default executor providers) > codebuddy-cn → hea
     "X-Agent-Purpose": "conversation",
     "X-Agent-Runtime": "local-agent",
     "X-Agent-Type": "main",
-    "X-Conversation-ID": "3e9507e7-5369-4921-afc4-8d8e2b637149",
-    "X-Conversation-Message-ID": "912f93be-7a17-422e-9b0d-1088c8ee87fe",
-    "X-Conversation-Request-ID": "912f93be-7a17-422e-9b0d-1088c8ee87fe",
+    "X-Conversation-ID": "ab79c332-693a-4193-8ed9-d3e554314614",
+    "X-Conversation-Message-ID": "27161839-9608-484c-b4dd-da7dde542250",
+    "X-Conversation-Request-ID": "27161839-9608-484c-b4dd-da7dde542250",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Version": "5.9.3",
     "X-Product": "SaaS",
-    "X-Request-ID": "912f93be-7a17-422e-9b0d-1088c8ee87fe",
-    "X-Root-Request-ID": "912f93be-7a17-422e-9b0d-1088c8ee87fe",
+    "X-Request-ID": "27161839-9608-484c-b4dd-da7dde542250",
+    "X-Root-Request-ID": "27161839-9608-484c-b4dd-da7dde542250",
     "X-User-Id": "anonymous_t-APIKEY",
     "x-codebuddy-request": "1",
     "x-requested-with": "XMLHttpRequest",
@@ -598,16 +595,16 @@ exports[`GOLDEN buildHeaders (default executor providers) > codebuddy-cn → hea
     "X-Agent-Purpose": "conversation",
     "X-Agent-Runtime": "local-agent",
     "X-Agent-Type": "main",
-    "X-Conversation-ID": "594b929d-4732-46e0-b9c6-4eae83b5db7a",
-    "X-Conversation-Message-ID": "2ad45adc-afed-4a44-a40f-c815582c6b03",
-    "X-Conversation-Request-ID": "2ad45adc-afed-4a44-a40f-c815582c6b03",
+    "X-Conversation-ID": "8b8267eb-e7a4-4056-8a5b-a3cc58cc1de8",
+    "X-Conversation-Message-ID": "b8e1dc26-a4f9-4923-b85f-514d3d352601",
+    "X-Conversation-Request-ID": "b8e1dc26-a4f9-4923-b85f-514d3d352601",
     "X-Domain": "copilot.tencent.com",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Version": "5.9.3",
     "X-Product": "SaaS",
-    "X-Request-ID": "2ad45adc-afed-4a44-a40f-c815582c6b03",
-    "X-Root-Request-ID": "2ad45adc-afed-4a44-a40f-c815582c6b03",
+    "X-Request-ID": "b8e1dc26-a4f9-4923-b85f-514d3d352601",
+    "X-Root-Request-ID": "b8e1dc26-a4f9-4923-b85f-514d3d352601",
     "x-codebuddy-request": "1",
     "x-requested-with": "XMLHttpRequest",
   },
@@ -626,15 +623,15 @@ exports[`GOLDEN buildHeaders (default executor providers) > codebuddy-intl → h
     "X-Agent-Purpose": "conversation",
     "X-Agent-Runtime": "local-agent",
     "X-Agent-Type": "main",
-    "X-Conversation-ID": "c4c622f2-1ab2-4550-9051-a48241155754",
-    "X-Conversation-Message-ID": "d004754e-151c-437a-9266-dd0b8e33d32c",
-    "X-Conversation-Request-ID": "d004754e-151c-437a-9266-dd0b8e33d32c",
+    "X-Conversation-ID": "0d005088-fa8b-439a-a100-5769d9efe0ec",
+    "X-Conversation-Message-ID": "cf9b7282-1b9c-4279-9952-c1db3a6ccd80",
+    "X-Conversation-Request-ID": "cf9b7282-1b9c-4279-9952-c1db3a6ccd80",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Version": "5.9.3",
     "X-Product": "SaaS",
-    "X-Request-ID": "d004754e-151c-437a-9266-dd0b8e33d32c",
-    "X-Root-Request-ID": "d004754e-151c-437a-9266-dd0b8e33d32c",
+    "X-Request-ID": "cf9b7282-1b9c-4279-9952-c1db3a6ccd80",
+    "X-Root-Request-ID": "cf9b7282-1b9c-4279-9952-c1db3a6ccd80",
     "X-User-Id": "anonymous_t-APIKEY",
     "x-codebuddy-request": "1",
     "x-requested-with": "XMLHttpRequest",
@@ -648,15 +645,15 @@ exports[`GOLDEN buildHeaders (default executor providers) > codebuddy-intl → h
     "X-Agent-Purpose": "conversation",
     "X-Agent-Runtime": "local-agent",
     "X-Agent-Type": "main",
-    "X-Conversation-ID": "e3a451d6-c809-4409-ae25-9f0874c8216a",
-    "X-Conversation-Message-ID": "089fbd02-45fd-4bb7-b13c-d6309371b352",
-    "X-Conversation-Request-ID": "089fbd02-45fd-4bb7-b13c-d6309371b352",
+    "X-Conversation-ID": "afff6c59-cfeb-4dd7-b7ab-78b56ed4a4a5",
+    "X-Conversation-Message-ID": "d2fdf6ce-2dd2-462f-90bc-8df3fcdfdcc8",
+    "X-Conversation-Request-ID": "d2fdf6ce-2dd2-462f-90bc-8df3fcdfdcc8",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Version": "5.9.3",
     "X-Product": "SaaS",
-    "X-Request-ID": "089fbd02-45fd-4bb7-b13c-d6309371b352",
-    "X-Root-Request-ID": "089fbd02-45fd-4bb7-b13c-d6309371b352",
+    "X-Request-ID": "d2fdf6ce-2dd2-462f-90bc-8df3fcdfdcc8",
+    "X-Root-Request-ID": "d2fdf6ce-2dd2-462f-90bc-8df3fcdfdcc8",
     "X-User-Id": "anonymous_t-APIKEY",
     "x-codebuddy-request": "1",
     "x-requested-with": "XMLHttpRequest",
@@ -670,16 +667,16 @@ exports[`GOLDEN buildHeaders (default executor providers) > codebuddy-intl → h
     "X-Agent-Purpose": "conversation",
     "X-Agent-Runtime": "local-agent",
     "X-Agent-Type": "main",
-    "X-Conversation-ID": "4615af5c-d234-453e-9150-43904ec67429",
-    "X-Conversation-Message-ID": "b21526ce-6ff9-4b77-9807-acbd11297a20",
-    "X-Conversation-Request-ID": "b21526ce-6ff9-4b77-9807-acbd11297a20",
+    "X-Conversation-ID": "9f05f8eb-7f8f-41e7-9efb-ad8f782a77da",
+    "X-Conversation-Message-ID": "433ed6b4-fd2c-48b3-81fe-2d81217696b7",
+    "X-Conversation-Request-ID": "433ed6b4-fd2c-48b3-81fe-2d81217696b7",
     "X-Domain": "www.codebuddy.ai",
     "X-IDE-Name": "WorkBuddy",
     "X-IDE-Type": "WorkBuddy",
     "X-IDE-Version": "5.9.3",
     "X-Product": "SaaS",
-    "X-Request-ID": "b21526ce-6ff9-4b77-9807-acbd11297a20",
-    "X-Root-Request-ID": "b21526ce-6ff9-4b77-9807-acbd11297a20",
+    "X-Request-ID": "433ed6b4-fd2c-48b3-81fe-2d81217696b7",
+    "X-Root-Request-ID": "433ed6b4-fd2c-48b3-81fe-2d81217696b7",
     "x-codebuddy-request": "1",
     "x-requested-with": "XMLHttpRequest",
   },
@@ -725,6 +722,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > dahl → headers (ap
 `;
 
 exports[`GOLDEN buildHeaders (default executor providers) > deepgram → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
+exports[`GOLDEN buildHeaders (default executor providers) > deeprelay → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
     "Accept": "text/event-stream",
@@ -1057,7 +1073,7 @@ exports[`GOLDEN buildHeaders (default executor providers) > kimi → headers (ap
     "X-Msh-Device-Model": "Linux x64",
     "X-Msh-Device-Name": "<VOLATILE>",
     "X-Msh-Platform": "9router",
-    "X-Msh-Version": "0.5.116-5",
+    "X-Msh-Version": "0.5.128",
     "x-api-key": "<CRED>",
   },
   "nonStream": {
@@ -1068,7 +1084,7 @@ exports[`GOLDEN buildHeaders (default executor providers) > kimi → headers (ap
     "X-Msh-Device-Model": "Linux x64",
     "X-Msh-Device-Name": "<VOLATILE>",
     "X-Msh-Platform": "9router",
-    "X-Msh-Version": "0.5.116-5",
+    "X-Msh-Version": "0.5.128",
     "x-api-key": "<CRED>",
   },
   "oauth": {
@@ -1080,7 +1096,7 @@ exports[`GOLDEN buildHeaders (default executor providers) > kimi → headers (ap
     "X-Msh-Device-Model": "Linux x64",
     "X-Msh-Device-Name": "<VOLATILE>",
     "X-Msh-Platform": "9router",
-    "X-Msh-Version": "0.5.116-5",
+    "X-Msh-Version": "0.5.128",
     "x-api-key": "<CRED>",
   },
 }
@@ -1458,6 +1474,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > opencode-zen → hea
 }
 `;
 
+exports[`GOLDEN buildHeaders (default executor providers) > opendesign-go → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
 exports[`GOLDEN buildHeaders (default executor providers) > openrouter → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
@@ -1541,6 +1576,25 @@ exports[`GOLDEN buildHeaders (default executor providers) > poolside → headers
 `;
 
 exports[`GOLDEN buildHeaders (default executor providers) > qoder-cn → headers (apiKey / oauth) 1`] = `
+{
+  "apiKey": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "nonStream": {
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+  "oauth": {
+    "Accept": "text/event-stream",
+    "Authorization": "Bearer <TOK>",
+    "Content-Type": "application/json",
+  },
+}
+`;
+
+exports[`GOLDEN buildHeaders (default executor providers) > qwencloud → headers (apiKey / oauth) 1`] = `
 {
   "apiKey": {
     "Accept": "text/event-stream",
@@ -2088,6 +2142,13 @@ exports[`GOLDEN buildUrl (default executor providers) > deepgram → url (stream
 }
 `;
 
+exports[`GOLDEN buildUrl (default executor providers) > deeprelay → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://api.deeprelay.ai/v1/chat/completions",
+  "stream": "https://api.deeprelay.ai/v1/chat/completions",
+}
+`;
+
 exports[`GOLDEN buildUrl (default executor providers) > deepseek → url (stream + non-stream) 1`] = `
 {
   "nonStream": "https://api.deepseek.com/chat/completions",
@@ -2319,6 +2380,13 @@ exports[`GOLDEN buildUrl (default executor providers) > opencode-zen → url (st
 }
 `;
 
+exports[`GOLDEN buildUrl (default executor providers) > opendesign-go → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://amr-link.open-design.ai/v1/chat/completions",
+  "stream": "https://amr-link.open-design.ai/v1/chat/completions",
+}
+`;
+
 exports[`GOLDEN buildUrl (default executor providers) > openrouter → url (stream + non-stream) 1`] = `
 {
   "nonStream": "https://openrouter.ai/api/v1/chat/completions",
@@ -2351,6 +2419,13 @@ exports[`GOLDEN buildUrl (default executor providers) > qoder-cn → url (stream
 {
   "nonStream": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation",
   "stream": "https://gateway.qoder.com.cn/algo/api/v2/service/pro/sse/agent_chat_generation",
+}
+`;
+
+exports[`GOLDEN buildUrl (default executor providers) > qwencloud → url (stream + non-stream) 1`] = `
+{
+  "nonStream": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
+  "stream": "https://token-plan.maas.qwencloudapi.com/compatible-mode/v1/chat/completions",
 }
 `;
 

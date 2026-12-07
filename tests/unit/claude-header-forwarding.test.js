@@ -31,7 +31,7 @@ describe("DefaultExecutor.buildHeaders() — claude provider", () => {
       headers["anthropic-version"] === "2023-06-01";
     expect(hasVersion).toBe(true);
     // Derived, not pinned: a stale literal fails on every upstream CLI bump.
-    expect(headers["User-Agent"]).toBe(`claude-cli/${CLAUDE_CLI_VERSION} (external, sdk-cli)`);
+    expect(headers["User-Agent"]).toBe(`claude-cli/${CLAUDE_CLI_VERSION} (external, cli)`);
   });
 
   it("includes heavy-agent beta flags for claude-opus-5", () => {
