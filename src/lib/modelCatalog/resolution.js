@@ -84,7 +84,19 @@ function findReferencedRule(sources, ref) {
 function referencedData(customModels, sources, field) {
   return customModels.reduce((out, entry) => {
     const ref = entry.catalogRef;
-    if (!ref) return { ...out, ...(field === "capabilities" ? (entry.capabilities || entry.caps || {}) : {}) };
+    if (!ref) {
+      // Custom-model metadata only carries capabilities; pricing never comes
+      // from that row.
+      if (field !== "capabilities") return out;
+      const own = entry.capabilities || entry.caps || {};
+      // "Add custom model" saves a checkbox per capability, so an unticked box
+      // means "not declared", not an explicit false — the same rule the
+      // declared-caps reader applies at request time. Only true flips on.
+      for (const [key, value] of Object.entries(own)) {
+        if (value === true) out[key] = true;
+      }
+      return out;
+    }
     return { ...out, ...(findReferencedRule(sources, ref)?.data?.[field] || {}) };
   }, {});
 }

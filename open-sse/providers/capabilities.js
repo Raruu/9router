@@ -6,11 +6,14 @@
 //   3. PATTERN_CAPABILITIES                     — glob match, ordered specific -> generic
 //   4. DEFAULT_CAPABILITIES                     — safe floor (always returned)
 //
-// Two extra layers then refine the result:
+// Three extra layers then refine the result:
 //   • the synced catalog — modalities keyed by model, limits keyed by provider
 //     + model, refreshed from models.dev in the background. It reads a file, so
 //     the server installs it via setCatalogSource(); this module stays free of
 //     node:fs because the dashboard bundles it into the browser too.
+//   • the caps the user declared for a custom model — "Add custom model" saves a
+//     checkbox per capability next to the model. They live in the database, so
+//     the server installs that reader via setCustomCapsSource() as well.
 //   • visionPatterns.js — name-based vision detection, last resort so a model
 //     nobody has catalogued yet still accepts images.
 // Modalities only ever turn a capability ON. Limits from the catalog overlay
@@ -719,7 +722,11 @@ export const PATTERN_CAPABILITIES = [
   // are consistent with GLM-5.3", 1M context, 128K output; thinking-mode docs list
   // GLM-5.4 with 5.3 as forced thinking that cannot be disabled). Without this entry
   // it fell through to "*glm-5*": 200k window and thinkingCanDisable:true.
-  { pattern: "*glm-5.4*",       caps: { reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 128000 } },
+  // GLM-5.4 is z.ai's first flagship with native vision (docs.z.ai/guides/llm/glm-5.4:
+  // input is text, image, video and file; providers declare the text,image,video
+  // modality). Without the three flags below, stripUnsupportedModalities drops
+  // image_url/video_url before forwarding, so multimodal requests fail silently.
+  { pattern: "*glm-5.4*",       caps: { vision: true, videoInput: true, pdf: true, reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 128000 } },
   { pattern: "*glm-5.3*",      caps: { reasoning: true, thinkingFormat: "zai", thinkingEffortSupported: true, thinkingCanDisable: false, contextWindow: 1000000, maxOutput: 128000 } },
   // 5.2 keeps its 1M window. thinkingCanDisable is deliberately NOT set here:
   // the exact MODEL_CAPABILITIES entry for glm-5.2 (added Sep 2026) already
@@ -889,10 +896,30 @@ function getCatalogSource() {
   return globalThis.__9rCatalogSource || null;
 }
 
-// Apply the synced catalog + name heuristic on top of a table-resolved result.
-// Strictly additive: a capability already true stays true, and a false one only
-// flips when an outside source positively declares support.
-function refine(base, provider, model) {
+// The caps a user declared for a custom model use the same arrangement, for
+// the same reason: their reader touches the database, which the browser has no
+// access to.
+let customCapsSource = null;
+
+/**
+ * Install the custom-model declared-caps reader (server only).
+ * @param {{ getDeclaredCaps: (provider: string, model: string) => object|null } | null} source
+ */
+export function setCustomCapsSource(source) {
+  customCapsSource = source;
+  if (typeof globalThis !== "undefined") globalThis.__9rCustomCapsSource = source;
+}
+
+function getCustomCapsSource() {
+  if (typeof globalThis === "undefined") return customCapsSource;
+  return globalThis.__9rCustomCapsSource || null;
+}
+
+// Apply the synced catalog, the declared caps and the name heuristic on top of a
+// table-resolved result. Strictly additive: a capability already true stays
+// true, and a false one only flips when an outside source positively declares
+// support.
+function refine(base, catalogProvider, model, provider) {
   // Treat the legacy name heuristic as part of the lowest-priority hardcoded
   // source so an explicit catalog `vision: false` remains authoritative.
   const hardcoded = { ...(base || {}) };
@@ -906,24 +933,34 @@ function refine(base, provider, model) {
 
   const source = getCatalogSource();
   if (source?.getCapabilities) {
-    const catalogCaps = source.getCapabilities(provider, model, hardcoded) || {};
+    const catalogCaps = source.getCapabilities(catalogProvider, model, hardcoded) || {};
     explicitMaxOutput = isPositiveNumber(catalogCaps.maxOutput);
     result = { ...DEFAULT_CAPABILITIES, ...catalogCaps };
   } else if (source) {
-    const modalities = source.getModalities(provider, model);
+    const modalities = source.getModalities(catalogProvider, model);
     if (modalities) {
       for (const key of MODALITY_KEYS) {
         if (modalities[key] === true) result[key] = true;
       }
     }
 
-    const limits = source.getLimits(provider, model);
+    const limits = source.getLimits(catalogProvider, model);
     if (limits) {
       if (limits.contextWindow > 0) result.contextWindow = limits.contextWindow;
       if (limits.maxOutput > 0) {
         result.maxOutput = limits.maxOutput;
         explicitMaxOutput = true;
       }
+    }
+  }
+
+  // A custom model's id says nothing about what its endpoint accepts. What the
+  // user ticked for it only ever turns a capability on: an explicit true is the
+  // declaration, and only booleans the result already carries can flip.
+  const declared = getCustomCapsSource()?.getDeclaredCaps(provider, model);
+  if (declared) {
+    for (const key of Object.keys(declared)) {
+      if (typeof result[key] === "boolean") result[key] = true;
     }
   }
 
@@ -1043,7 +1080,7 @@ function resolveCapabilities(provider, model, withCatalog, catalogProvider = pro
   const exact = MODEL_CAPABILITIES[baseModel] || MODEL_CAPABILITIES[model] || MODEL_CAPABILITIES[normalizedModel];
   if (exact) {
     return withCatalog
-      ? refine(exact, catalogProvider, model)
+      ? refine(exact, catalogProvider, model, provider)
       : { ...DEFAULT_CAPABILITIES, ...exact };
   }
 
@@ -1051,14 +1088,14 @@ function resolveCapabilities(provider, model, withCatalog, catalogProvider = pro
   for (const { pattern, caps } of PATTERN_CAPABILITIES) {
     if (matchPattern(pattern, normalizedModel) || matchPattern(pattern, model)) {
       return withCatalog
-        ? refine(caps, catalogProvider, model)
+        ? refine(caps, catalogProvider, model, provider)
         : { ...DEFAULT_CAPABILITIES, ...caps };
     }
   }
 
   // 4. Floor
   return withCatalog
-    ? refine(null, catalogProvider, model)
+    ? refine(null, catalogProvider, model, provider)
     : { ...DEFAULT_CAPABILITIES };
 }
 

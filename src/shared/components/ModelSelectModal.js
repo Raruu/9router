@@ -1,7 +1,5 @@
 "use client";
 
-import { applyQoderModelNames } from "@/shared/utils/providerCustomModels";
-
 import { useState, useMemo, useEffect } from "react";
 import PropTypes from "prop-types";
 import Modal from "./Modal";
@@ -455,12 +453,21 @@ export default function ModelSelectModal({
           liveModelsByProvider,
           staticModels: getModelsByProviderId(providerId),
         });
-        const hardcodedIds = new Set(hardcodedModels.map((m) => m.id));
+
+        // A typed picker only offers catalog entries of that kind: one id can
+        // exist in several kinds, and the registration the user picked must win
+        // over a same-id entry of another kind.
+        const typedKind = TYPED_KINDS.has(effectiveKind);
+        const catalogModels = typedKind
+          ? hardcodedModels.filter((m) => getModelKind(m) === effectiveKind)
+          : hardcodedModels;
+        const hardcodedIds = new Set(catalogModels.map((m) => m.id));
 
         // Custom models: if no hardcoded models (e.g. openrouter), show all aliases for this provider
-        // Otherwise only show aliases where aliasName === modelId ("Add Model" button pattern)
-        const hasHardcoded = hardcodedModels.length > 0;
-        const customAliasModels = Object.entries(modelAliases)
+        // Otherwise only show aliases where aliasName === modelId ("Add Model" button pattern).
+        // Aliases carry no kind, so a typed picker does not offer them.
+        const hasHardcoded = catalogModels.length > 0;
+        const customAliasModels = typedKind ? [] : Object.entries(modelAliases)
           .filter(([aliasName, fullModel]) =>
             fullModel.startsWith(`${alias}/`) &&
             (hasHardcoded ? aliasName === fullModel.replace(`${alias}/`, "") : true) &&
@@ -471,14 +478,17 @@ export default function ModelSelectModal({
             return { id: modelId, name: aliasName, value: fullModel, isCustom: true };
           });
 
-        // Custom models registered via /api/models/custom (provider "Add Model" button)
+        // Custom models registered via /api/models/custom (provider "Add Model" button).
+        // In a typed picker only the registration of that kind survives — a same-id
+        // row of another kind would otherwise hide it.
         const customAliasIds = new Set(customAliasModels.map((m) => m.id));
         const customRegisteredModels = customModels
           .filter((m) => m.providerAlias === alias && !hardcodedIds.has(m.id) && !customAliasIds.has(m.id))
-          .map((m) => ({ id: m.id, name: m.name || m.id, value: `${alias}/${m.id}`, isCustom: true }));
+          .filter((m) => !typedKind || getModelKind(m) === effectiveKind)
+          .map((m) => ({ id: m.id, name: m.name || m.id, value: `${alias}/${m.id}`, kind: getModelKind(m), isCustom: true }));
 
         const merged = [
-          ...applyQoderModelNames(hardcodedModels, customModels, alias).map((m) => ({ id: m.id, name: m.name, value: `${alias}/${m.id}`, kind: getModelKind(m), caps: liveModelCaps(m) })),
+          ...applyQoderModelNames(catalogModels, customModels, alias).map((m) => ({ id: m.id, name: m.name, value: `${alias}/${m.id}`, kind: getModelKind(m), caps: liveModelCaps(m) })),
           ...customAliasModels,
           ...customRegisteredModels,
         ];

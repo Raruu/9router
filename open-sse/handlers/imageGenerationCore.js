@@ -21,7 +21,7 @@ const EDIT_FORMAT_RETRY_STATUSES = new Set([400, 404, 405, 415, 422]);
 
 // Raw image bytes response. Content-Type comes from the bytes' magic signature;
 // falls back to the requested output_format when the bytes are unrecognized.
-function binaryImageResponse(b64, outputFormat) {
+function binaryImageResponse(b64, outputFormat, extraHeaders = null) {
   const buf = Buffer.from(b64, "base64");
   const fmt = (outputFormat || "png").toLowerCase();
   const mime = detectImageMime(buf)
@@ -32,6 +32,7 @@ function binaryImageResponse(b64, outputFormat) {
       "Content-Type": mime,
       "Content-Disposition": `inline; filename="image.${ext}"`,
       "Access-Control-Allow-Origin": "*",
+      ...(extraHeaders || {}),
     },
   });
 }
@@ -309,7 +310,12 @@ export async function handleImageGenerationCore({
       try { b64 = await urlToBase64(first.url); } catch {}
     }
     if (b64) {
-      return { success: true, response: binaryImageResponse(b64, body.output_format) };
+      // Content-Type comes from the bytes (magic signature) and the adapter may
+      // attach per-provider headers (Codex image token usage).
+      return {
+        success: true,
+        response: binaryImageResponse(b64, body.output_format, adapter.binaryResponseHeaders?.(finalBody)),
+      };
     }
   }
 
