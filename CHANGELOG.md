@@ -1,4 +1,8 @@
-# v0.5.131 (2026-12-09)
+# v0.5.131-1 (2026-12-10)
+
+Merged upstream v0.5.131 into the fork. This section includes the full upstream
+release notes and the fork-side merge work.
+
 
 ## Features
 - **Claude**: ride the Claude Code TLS wire to first-party Anthropic — replay the captured ClientHello and handshake through wreq-js and write request headers in Claude Code's order and casing, falling back to the native path while wreq-js loads or when a TLS-inspecting proxy makes the handshake fail; bump wreq-js to 3.3.0 and reinstall a runtime copy below the declared floor instead of importing it.
@@ -20,6 +24,15 @@
 - **Models**: show registered custom models in typed pickers by filtering the catalog and registrations by the requested kind before deduplicating.
 - **Fallback**: back off on provider quota wording the rules table missed — `rate_limit_exceeded`, tokens/requests per minute and "exceeded your current quota" now lock the model and skip the throttled member instead of retrying it for the whole quota window.
 - **Proxy**: cap keep-alive and replay stale sockets on the proxy dispatcher.
+
+## Fork merge notes
+- **Providers**: kept the per-key **Always unlock** policy (no automatic cooldowns, Combo Retries backoff preserved, manual locks still honored) and the Responses `response.failed`/`error` stream retry handling.
+- **Thinking controls**: kept the Chat-Completions-only `thinkingParam` and the Responses `reasoning:{effort,summary:"auto"}` nesting alongside upstream's signed-thinking retention.
+- **Capabilities**: merged upstream's declared-caps reader into the fork's resolver, so a custom model's ticked boxes only ever turn a capability on, and the fork's context-window percentage and output-clamp rules still apply. The catalog resolver now follows the same rule for custom rows.
+- **Images**: binary image replies keep the fork's magic-byte Content-Type and gain upstream's per-adapter headers (Codex image token usage).
+- **Custom nodes**: kept per-kind STT/TTS/image endpoints (`kindBaseUrls`) and the compatible-node pickers, with upstream's typed custom-model registration filtering.
+- **Claude**: adopted the [CC] TLS wire via wreq-js 3.3.0, the account identity cache and the signed-thinking store.
+- **Baselines/tests**: provider, alias (now including `desearch`) and OAuth snapshots verify byte-for-byte; the full suite is 5,755 passed, 17 known failures, 27 pending and 1 todo.
 
 # v0.5.128-1 (2026-12-07)
 
