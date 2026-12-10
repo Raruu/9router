@@ -27,6 +27,7 @@ import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { comboCapabilities, comboEffortTiers, mergeMemberCapabilities, withClassifierTiers } from "open-sse/providers/comboCapabilities.js";
 import { buildProviderIdByPrefix } from "@/lib/providerPrefixMap";
 import { getActiveClassifierNames } from "@/lib/localDb";
+import { getAzureDeploymentPool } from "open-sse/providers/azureDeployment.js";
 
 // Qoder shares one live resolver across intl (qoder) and CN (qoder-cn); the
 // credentials carry the provider id so qoderModels picks the right region's
@@ -229,6 +230,7 @@ const MODEL_TYPE_TO_KIND = {
   stt: "stt",
   imageToText: "imageToText",
   video: "video",
+  systemone: "systemone",
 };
 
 function modelKind(model) {
@@ -583,11 +585,17 @@ export async function buildModelsList(kindFilter, options = {}) {
       ).trim();
       if (!providerMatchesKinds(providerId, kindFilter) && !hasCustomKind(providerId, staticAlias, outputAlias)) continue;
       const providerModels = PROVIDER_MODELS[staticAlias] || [];
-      const enabledModels = conn?.providerSpecificData?.enabledModels;
+      let enabledModels = conn?.providerSpecificData?.enabledModels;
+      if (providerId === "azure") {
+        const pooledModels = connections.filter((connection) => connection.provider === providerId)
+          .flatMap((connection) => getAzureDeploymentPool(connection.providerSpecificData));
+        enabledModels = [...(Array.isArray(enabledModels) ? enabledModels : []), ...pooledModels];
+      }
       const hasExplicitEnabledModels =
         Array.isArray(enabledModels) && enabledModels.length > 0;
       const isCompatibleProvider =
         isOpenAICompatibleProvider(providerId) || isAnthropicCompatibleProvider(providerId);
+      const catalogProvider = isCompatibleProvider ? outputAlias : providerId;
 
       // Build kind lookup for static models so we can filter even when only IDs
       // are exposed. Ids may repeat across kinds (gemini-2.5-pro is both an LLM
@@ -732,7 +740,7 @@ export async function buildModelsList(kindFilter, options = {}) {
         // dynamically-discovered LLM models still surface vision/reasoning/search/tools.
         const liveCaps = liveCapabilitiesById.get(modelId);
         const serviceCaps = capabilitiesFromServiceKind(customKind || liveKind);
-        const rawCaps = liveCaps || serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId) : null);
+        const rawCaps = liveCaps || serviceCaps || (kind === LLM_KIND ? getCapabilitiesForModel(providerId, modelId, catalogProvider) : null);
         // Live/service capabilities bypass the static table, so resolve the
         // level list from the static entry when the live caps don't declare one.
         const caps = withDirectClassifierTiers(rawCaps, providerId, modelId, classifierNames);
@@ -754,7 +762,7 @@ export async function buildModelsList(kindFilter, options = {}) {
           // (often just { tools: true }), so fill the gaps from the static
           // table rather than emitting null and leaving clients to guess.
           if (!Number.isFinite(contextWindow) || !Number.isFinite(maxOutput)) {
-            const fallback = getCapabilitiesForModel(providerId, modelId);
+            const fallback = getCapabilitiesForModel(providerId, modelId, catalogProvider);
             if (!Number.isFinite(contextWindow)) contextWindow = fallback.contextWindow;
             if (!Number.isFinite(maxOutput)) maxOutput = fallback.maxOutput;
           }

@@ -57,10 +57,23 @@ export async function getPricing() {
 export async function getPricingForModel(provider, model) {
   if (!model) return null;
   const userPricing = await getUserPricing();
-  const { getPricingForModel: resolveConst, isCatalogPricingEnforced } = await import("open-sse/providers/pricing.js");
+  const { getPricingForModel: resolveConst, PROVIDER_PRICING, isFreeModel, isCatalogPricingEnforced } = await import("open-sse/providers/pricing.js");
   const catalogPricing = resolveConst(provider, model);
   const override = provider && userPricing[provider]?.[model];
-  if (!override) return catalogPricing;
+
+  if (!override) {
+    // A hand-written gateway price and a free namespace stay authoritative;
+    // next comes the list price synced daily from models.dev, so a price change
+    // upstream needs no code change; the static tables remain the fallback.
+    if (provider && PROVIDER_PRICING[provider]?.[model]) return PROVIDER_PRICING[provider][model];
+    if (!isFreeModel(model)) {
+      const { getCatalogPricing } = await import("open-sse/providers/catalogOverride.js");
+      const synced = getCatalogPricing(provider, model);
+      if (synced) return synced;
+    }
+    return resolveConst(provider, model);
+  }
+
   // Model Catalog → "Enforce catalog pricing": the Resolution order governs
   // usage whenever it resolves a price, so a Pricing-page override no longer
   // wins. An override still applies when the catalog cannot price the model at

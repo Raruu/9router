@@ -1,3 +1,49 @@
+# v0.5.128-1 (2026-12-07)
+
+Merged upstream v0.5.128 into the fork. This section includes the full upstream
+release notes and the fork-side merge work.
+
+
+## Features
+- **RTK**: add pytest and `go test -json` filters that keep failures verbatim (whole FAILURES/ERRORS section, every line of a failed test, package and build errors) while dropping passing output; normalize ANSI/OSC, carriage-return redraws and trailing blanks upstream-style, and exempt Read/read_file/view results so a later Edit still matches the bytes on disk.
+- **Dashboard**: add Reconnect to an OAuth connection — rerun the provider login and write the new tokens onto the same row, keeping id, name, priority, settings and clearing stale errors and locks.
+- **OpenCode Go**: register `jev-1.14` as a System One model and route `/v1/systemone` through the Go lane.
+
+## Fixes
+- **Claude**: keep one device and account uuid per connection — the uuid read from the OAuth profile, cached 12 hours — so a token refresh no longer looks like a new machine, and UA, entrypoint and billing stay identical.
+- **Claude**: add the Claude Code identity line for other clients, keep native tool names unsuffixed, and close empty tool calls with `"{}"`.
+- **Claude**: drop what Anthropic 400s on — forced `tool_choice` with thinking, `top_k`, invalid `top_p` — falling back to `auto` where thinking cannot be disabled.
+- **Claude**: advertise 2.1.337 and its measured betas, keep `Accept: application/json` while streaming, and lock a unified 429 only for its real reset window.
+- **Pricing**: bill Claude at its published rates (Sonnet 5.5 cache reads, Fable 5.1, Opus 5/4.8/4.7, Mythos 5.x), bill 1-hour cache writes at 2x input, apply the long-context tier, and keep models.dev costs in the daily catalog sync.
+- **Command Code**: seed `zai-org/GLM-5.4` so `/api/models` and the Combo selector list it, and advertise the enforced 200K output cap instead of 384K on the generic fallback.
+- **NVIDIA NIM**: coerce string-typed numeric schema constraints so tools no longer return an empty completion, drop `thinking` for minimax, and add `minimax-m3.1-flash` with the OpenAI thinking format.
+- **Antigravity**: mirror native request identity (`trajectory_id`, step labels, Claude tool-result turns), bound upstream 429 re-sends and answer an identical refused body locally, preserve inline text attachments with their charset, restore persisted Gemini tool signatures, and strip Claude Code/Codex/ZCode identity lines that trigger fake 429s.
+- **Codex**: hold the Responses handshake so a startup overload can rotate accounts before the stream is committed, and probe the usage endpoint to clear locks reset outside 9Router.
+- **Kiro**: treat `auto` as vision-capable, resolve provider aliases in the capacity adapter, and catch network/parse errors in `refreshKiroToken` instead of returning an empty 500.
+- **Gemini**: walk schema nodes and property maps separately so a parameter named `required`, `items` or `properties` is no longer dropped, and keep only fields the proto defines.
+- **Stream**: exempt Ollama's native NDJSON streaming from the non-SSE guard, so `ollama.com/api/chat` streams again while HTML error pages stay blocked.
+- **TLS**: default to `X25519:P-256:P-384` so networks that reset the PQ-hybrid ClientHello still connect; `NINEROUTER_TLS_ECDH_CURVE` still wins.
+- **Azure**: add opt-in deployment pools — publish every active deployment in `/v1/models` and route a request to the connection that serves it.
+- **CodeBuddy**: emit exactly one `[DONE]` and normalize finish reasons without inventing success after an upstream error.
+- **MiniMax**: configure the response-header timeout for both Code regions and surface a connect timeout as a timeout, not a client abort.
+- **Models**: publish context and output limits for custom catalog gateways, recognize hyphenated GLM ids, and bump the catalog schema so the next sync repopulates them.
+- **Quota**: classify unreported Ollama Cloud limits as unknown, exclude them from bulk enable/disable, and keep undated accounts in order when sorting by reset time.
+- **Search**: let the deployment-configured SearXNG endpoint (loopback or private network) pass the SSRF guard while client-supplied URLs and redirects stay re-validated.
+- **Web Fetch**: move Firecrawl scraping to v2 and reject the unsupported plain-text format locally.
+- **Zed**: require the PKCS#1 v1.5 fallback to yield 16+ printable ASCII characters, so random bytes are no longer accepted as an access token.
+- **CLI**: default Claude Code Sonnet to `claude-sonnet-5-5` ahead of the 4.5 retirement.
+- **Dashboard**: persist the chosen language in the browser and fall back to the cookie, then English.
+- **Build**: re-export `getCodexUsage` so the CLI build resolves the import used by Codex quota recovery.
+
+## Fork merge notes
+- **Providers**: kept the per-key **Always unlock** policy. It still suppresses automatic cooldowns/model locks while carrying the capped failure cooldown through Combo Retries; explicit manual locks still apply.
+- **Responses API**: kept the custom-provider stream-error handling that turns HTTP 200 `response.failed`/`error` events into real errors and lets Combo Retries apply their configured backoff. Non-streaming 200 error bodies also fail normally.
+- **Thinking controls**: kept the Chat-Completions-only `thinkingParam` setting and the Responses `reasoning:{effort,summary:"auto"}` nesting.
+- **Model selection**: kept Cline/ClinePass on the configured catalog, the typed custom-model fields, and upstream `upstreamModelId` persistence.
+- **Claude identity**: adopted upstream Claude Code 2.1.337, its measured beta flags, native tool-name handling and header shaping; the CLI identity fallback is aligned to 2.1.337.
+- **Pricing**: retained the fork's Model Catalog precedence and “Enforce catalog pricing” behavior while adopting upstream long-context rates, 1-hour cache-write billing and models.dev catalog prices.
+- **Baselines/tests**: regenerated the provider baseline for the new Claude identity; the full suite is 5,654 passed, 17 known failures, 27 pending and 1 todo.
+
 # v0.5.123-2 (2026-11-29)
 
 ## Features
@@ -10,8 +56,6 @@
 
 Merged upstream v0.5.123 into the fork. This section includes the full upstream
 release notes and the fork-side merge work.
-
-
 ## Features
 - **Antigravity**: add Gemini 4 Hydrogen in low/medium/high/xhigh tiers plus a bare alias resolving to high, and track the tiers in the usage quota list; run CONTINUATION hops so a `max_tokens` above 64K can reach 1M output in one turn. Hydrogen is the only Gemini 4 model with an xhigh thinking level, so `xhigh` is advertised for Hydrogen only and downgrades to `high` on Carbon/Argon.
 - **Antigravity**: lead every generation request with the official 2.33.0 agent identity inside `systemInstruction`, keeping the client's own prompt after it and skipping the block when the prompt already carries it, so AG MITM traffic is not duplicated.

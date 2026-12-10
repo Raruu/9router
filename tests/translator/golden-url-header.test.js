@@ -25,16 +25,21 @@ const SPECIALIZED = new Set([
 
 // Per-process / per-request values: kimi's random device name, minimax's session UUID.
 const VOLATILE_HEADERS = new Set(["x-msh-device-name", "x-mavis-session-id"]);
+// The app package version is stamped into several client-identity headers and
+// changes on every release. Keep the snapshot stable across version bumps.
+const VERSIONED_HEADER_KEYS = new Set(["x-msh-version", "x-client-version", "x-core-version"]);
 
 // Sanitize headers: strip tokens + dynamic time fields (kimi X-Msh-Device-Id) so snapshots stay stable.
 function sanitize(headers) {
   const out = {};
   for (const [k, v] of Object.entries(headers)) {
     if (VOLATILE_HEADERS.has(k.toLowerCase())) { out[k] = "<VOLATILE>"; continue; }
+    if (VERSIONED_HEADER_KEYS.has(k.toLowerCase())) { out[k] = "<VERSION>"; continue; }
     out[k] = typeof v === "string"
       ? v.replace(/Bearer .+/, "Bearer <TOK>")
           .replace(/sk-test-APIKEY|tok-test-ACCESS/g, "<CRED>")
           .replace(/kimi-\d{10,}/g, "kimi-<TS>")
+          .replace(/9Router\/\d+\.\d+\.\d+(?:-\d+)?/g, "9Router/<VERSION>")
       : v;
   }
   return out;
