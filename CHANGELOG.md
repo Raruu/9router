@@ -1,3 +1,11 @@
+# v0.5.131-2 (2026-12-10)
+
+## Fixes
+- **Stream**: every OpenAI-format stream now ends with `data: [DONE]`. An `openai → openai` stream consumed the upstream sentinel and sent none of its own, so a strict reader (Cline, the OpenAI SDK) saw a truncated turn and hung up — the requests that printed a `▶ POST` line with no outcome. The sentinel is scoped to the client's format, so Gemini/Claude clients still get a plain close.
+- **Stream**: a stream that is interrupted — client hang-up, stall watchdog, mid-stream reset — is now finalized and logged as `📊 DONE … ABORTED (<reason>)` instead of leaving a bare `▶ POST`. Its request-detail row is marked `cancelled` instead of a `success` placeholder stuck at "[Streaming in progress...]".
+- **Usage**: an interrupted stream now records the partial turn — the upstream usage trailer when one arrived, otherwise an estimate from the forwarded text — so the request appears in Usage and is billed instead of vanishing.
+- **Stream**: the response now ends at the terminal frame, cancelling the upstream fetch instead of draining a body a keep-alive gateway may hold open after `[DONE]`.
+
 # v0.5.131-1 (2026-12-10)
 
 Merged upstream v0.5.131 into the fork. This section includes the full upstream
