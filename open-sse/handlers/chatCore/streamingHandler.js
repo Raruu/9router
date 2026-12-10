@@ -51,7 +51,7 @@ function buildTransformStream({ provider, sourceFormat, targetFormat, userAgent,
 /**
  * Handle streaming response — pipe provider SSE through transform stream to client.
  */
-export async function handleStreamingResponse({ providerResponse, provider, model, sourceFormat, targetFormat, userAgent, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, responseModelOverride, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, pxpipe, reqTag, log, credentials, timeoutOverrides, thinking }) {
+export async function handleStreamingResponse({ providerResponse, provider, model, sourceFormat, targetFormat, userAgent, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, responseModelOverride, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, isStreamSettled, streamDetailId, pxpipe, reqTag, log, credentials, timeoutOverrides, thinking }) {
   if (onRequestSuccess) {
     Promise.resolve()
       .then(onRequestSuccess)
@@ -109,20 +109,24 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
   const firstChunkTimeoutMs = timeoutOverrides?.firstChunkMs ?? STREAM_FIRST_CHUNK_TIMEOUT_MS;
   const transformedBody = pipeWithDisconnect(providerResponse, transformStream, streamController, onAbortTerminal, stallTimeoutMs, firstChunkTimeoutMs);
 
-  saveRequestDetail(buildRequestDetail({
-    provider, model, connectionId,
-    latency: { ttft: 0, total: Date.now() - requestStartTime },
-    tokens: { prompt_tokens: 0, completion_tokens: 0 },
-    request: extractRequestConfig(body, stream),
-    providerRequest: finalBody || translatedBody || null,
-    providerResponse: "[Streaming - raw response not captured]",
-    response: { content: "[Streaming in progress...]", thinking: null, type: "streaming" },
-    pxpipe,
-    thinking,
-    status: "success"
-  }, { id: streamDetailId })).catch(err => {
-    console.error("[RequestDetail] Failed to save streaming request:", err.message);
-  });
+  // The placeholder must not land after an abandon already finalized this id —
+  // upstream PR #3175 misses that race and resurrects "[Streaming in progress...]".
+  if (!isStreamSettled?.()) {
+    saveRequestDetail(buildRequestDetail({
+      provider, model, connectionId,
+      latency: { ttft: 0, total: Date.now() - requestStartTime },
+      tokens: { prompt_tokens: 0, completion_tokens: 0 },
+      request: extractRequestConfig(body, stream),
+      providerRequest: finalBody || translatedBody || null,
+      providerResponse: "[Streaming - raw response not captured]",
+      response: { content: "[Streaming in progress...]", thinking: null, type: "streaming" },
+      pxpipe,
+      thinking,
+      status: "success"
+    }, { id: streamDetailId })).catch(err => {
+      console.error("[RequestDetail] Failed to save streaming request:", err.message);
+    });
+  }
 
   return {
     success: true,
@@ -135,8 +139,13 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
  */
 export function buildOnStreamComplete({ provider, model, connectionId, apiKey, requestStartTime, body, stream, finalBody, translatedBody, clientRawRequest, pxpipe, reqTag, log, thinking }) {
   const streamDetailId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
+  // One terminal outcome per request: the normal flush tail and the
+  // disconnect/error paths race to settle it, and only the first one wins.
+  let settled = false;
 
   const onStreamComplete = (contentObj, usage, ttftAt) => {
+    if (settled) return;
+    settled = true;
     const latency = {
       ttft: ttftAt ? ttftAt - requestStartTime : Date.now() - requestStartTime,
       total: Date.now() - requestStartTime
@@ -164,5 +173,37 @@ export function buildOnStreamComplete({ provider, model, connectionId, apiKey, r
     if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage, latency }));
   };
 
-  return { onStreamComplete, streamDetailId };
+  // Finalize the placeholder row when the stream ends without flush() ever
+  // running: the client hung up (cancel()), the stall watchdog fired, or the
+  // upstream connection reset mid-stream. Without this the row saved by
+  // handleStreamingResponse stays "[Streaming in progress...]" with 0/0 tokens
+  // and status "success" forever, and the console shows a `▶ POST` with no
+  // outcome line at all.
+  //
+  // It reuses streamDetailId, so the ON CONFLICT(id) upsert overwrites the
+  // placeholder in place instead of adding a row.
+  const onStreamAbandoned = (reason) => {
+    if (settled) return;
+    settled = true;
+    const label = typeof reason === "string" && reason ? reason : "unknown";
+    const detail = `[Streaming interrupted: ${label}]`;
+    const latency = { ttft: 0, total: Date.now() - requestStartTime };
+    saveRequestDetail(buildRequestDetail({
+      provider, model, connectionId,
+      latency,
+      tokens: { prompt_tokens: 0, completion_tokens: 0 },
+      request: extractRequestConfig(body, stream),
+      providerRequest: finalBody || translatedBody || null,
+      providerResponse: detail,
+      response: { content: detail, thinking: null, type: "streaming" },
+      pxpipe,
+      thinking,
+      status: "cancelled"
+    }, { id: streamDetailId })).catch(err => {
+      console.error("[RequestDetail] Failed to finalize interrupted stream:", err.message);
+    });
+    if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage: null, latency, aborted: label }));
+  };
+
+  return { onStreamComplete, onStreamAbandoned, isSettled: () => settled, streamDetailId };
 }

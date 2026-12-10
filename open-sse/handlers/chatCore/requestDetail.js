@@ -141,12 +141,18 @@ export function buildRequestDetail(base, overrides = {}) {
 }
 
 // Build the "done" summary: duration, ttft, in/out tokens with cache breakdown
-export function formatDoneLine({ usage, latency }) {
+export function formatDoneLine({ usage, latency, aborted }) {
   const u = canonicalizeUsage(usage) || usage || {};
   const inTok = u.prompt_tokens ?? u.input_tokens ?? 0;
   const outTok = u.completion_tokens ?? u.output_tokens ?? 0;
   const cacheRead = u.cached_tokens ?? u.cache_read_input_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0;
   const cacheCreate = u.cache_creation_input_tokens ?? 0;
+  const ttftStr = latency?.ttft ? ` · TTFT ${latency.ttft}ms` : "";
+  if (aborted) {
+    // No usage trailer ever arrived, so there is nothing honest to report as
+    // IN/OUT; name the reason instead of printing a fake 0/0.
+    return `DONE ${latency?.total ?? 0}ms${ttftStr} · ABORTED (${aborted})`;
+  }
   let inStr = `IN ${inTok}`;
   if (cacheRead || cacheCreate) {
     const parts = [];
@@ -154,7 +160,6 @@ export function formatDoneLine({ usage, latency }) {
     if (cacheCreate) parts.push(`+${cacheCreate}`);
     inStr += ` (CACHE ${parts.join(" ")})`;
   }
-  const ttftStr = latency?.ttft ? ` · TTFT ${latency.ttft}ms` : "";
   return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${inStr} · OUT ${outTok}`;
 }
 

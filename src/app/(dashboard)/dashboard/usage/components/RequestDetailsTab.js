@@ -396,7 +396,11 @@ export default function RequestDetailsTab() {
                 <span className="text-text-muted">Status:</span>{" "}
                 <span className={cn(
                   "font-medium",
-                  selectedDetail.status === "success" ? "text-green-600" : "text-red-600"
+                  // A cancel is neither a success nor a failure: the client hung up
+                  // mid-stream, so show it in amber instead of red.
+                  selectedDetail.status === "success"
+                    ? "text-green-600"
+                    : selectedDetail.status === "cancelled" ? "text-amber-600" : "text-red-600"
                 )}>
                   {selectedDetail.status}
                 </span>

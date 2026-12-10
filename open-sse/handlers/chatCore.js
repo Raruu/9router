@@ -409,12 +409,29 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   const msgCount = translatedBody.messages?.length || translatedBody.input?.length || translatedBody.contents?.length || translatedBody.request?.contents?.length || 0;
   log?.debug?.("REQUEST", `${displayProvider.toUpperCase()} | ${model} | ${msgCount} msgs`);
 
+  // Set once the response turns out to be streaming. The stream controller's
+  // disconnect/error hooks call it to finalize the placeholder requestDetail row
+  // and print an outcome line — flush() never runs on those paths, so without
+  // this a cancelled stream leaves a bare `▶ POST` in the console and a fake
+  // "success" row behind.
+  let abandonStreamingDetail = null;
+
   const streamController = createStreamController({
     onDisconnect: (reason) => {
       trackPendingRequest(model, provider, connectionId, false);
+      // reason is the controller's { reason, duration } envelope.
+      abandonStreamingDetail?.(typeof reason?.reason === "string" ? reason.reason : "client_disconnected");
       if (onDisconnect) onDisconnect(reason);
     },
-    onError: () => trackPendingRequest(model, provider, connectionId, false),
+    onError: (err) => {
+      trackPendingRequest(model, provider, connectionId, false);
+      const message = err?.message || "";
+      // The non-SSE guard already reported the upstream with its own BLOCKED
+      // line and returns a real error response — no stream ever started, so
+      // there is no placeholder row to finalize.
+      if (message.startsWith("upstream non-SSE")) return;
+      abandonStreamingDetail?.(message === "stream stall timeout" ? "stall_timeout" : "stream_error");
+    },
     // Console label only — the controller uses it for its status lines.
     log, provider: displayProvider, model, reqTag
   });
@@ -632,8 +649,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
   }
 
   // Streaming response
-  const { onStreamComplete, streamDetailId } = buildOnStreamComplete({ ...sharedCtx });
-  return handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, streamDetailId, credentials });
+  const { onStreamComplete, onStreamAbandoned, isSettled, streamDetailId } = buildOnStreamComplete({ ...sharedCtx });
+  abandonStreamingDetail = onStreamAbandoned;
+  return handleStreamingResponse({ ...sharedCtx, providerResponse, sourceFormat, targetFormat: providerResponseFormat, userAgent, reqLogger, toolNameMap, customToolNames, streamController, onStreamComplete, isStreamSettled: isSettled, streamDetailId, credentials });
 }
 
 export function isTokenExpiringSoon(expiresAt, bufferMs = 5 * 60 * 1000) {
