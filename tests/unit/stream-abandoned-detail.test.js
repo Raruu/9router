@@ -22,6 +22,9 @@ vi.mock("@/lib/usageDb.js", () => ({
 
 import { buildOnStreamComplete } from "../../open-sse/handlers/chatCore/streamingHandler.js";
 import { formatDoneLine } from "../../open-sse/handlers/chatCore/requestDetail.js";
+import { FORMATS } from "../../open-sse/translator/formats.js";
+import { createSSETransformStreamWithLogger } from "../../open-sse/utils/stream.js";
+import { createStreamController, pipeWithDisconnect } from "../../open-sse/utils/streamHandler.js";
 
 const makeCtx = (overrides = {}) => ({
   provider: "testprov",
@@ -108,7 +111,51 @@ describe("interrupted streaming request detail", () => {
     expect(line.mock.calls[0][1]).toBe("📊");
     expect(line.mock.calls[0][2]).toContain("DONE");
     expect(line.mock.calls[0][2]).toContain("ABORTED (client_aborted)");
-    expect(line.mock.calls[0][2]).not.toContain("IN 0");
+    expect(line.mock.calls[0][2]).toContain("no usage");
+  });
+
+  it("recovers the partial turn: content, estimated tokens and a usage row", () => {
+    // The harness hung up after the answer was already forwarded. Without this
+    // the turn is invisible in Usage and unbilled.
+    const line = vi.fn();
+    const { onStreamAbandoned } = buildOnStreamComplete(makeCtx({ log: { line } }));
+    onStreamAbandoned("client_aborted", {
+      contentLength: 400,
+      content: "x".repeat(400),
+      thinking: "reasoning",
+      usage: null,
+    });
+
+    const detail = mocks.saveRequestDetail.mock.calls[0][0];
+    expect(detail.status).toBe("cancelled");
+    expect(detail.response.content).toBe("x".repeat(400));
+    expect(detail.response.thinking).toBe("reasoning");
+    expect(detail.tokens.completion_tokens).toBeGreaterThan(0);
+    expect(mocks.saveRequestUsage).toHaveBeenCalledTimes(1);
+    expect(line.mock.calls[0][2]).toContain("ABORTED (client_aborted)");
+    expect(line.mock.calls[0][2]).toMatch(/OUT \d+/);
+  });
+
+  it("prefers a real upstream usage trailer over the estimate", () => {
+    const { onStreamAbandoned } = buildOnStreamComplete(makeCtx());
+    onStreamAbandoned("client_aborted", {
+      contentLength: 10,
+      content: "hi",
+      thinking: "",
+      usage: { prompt_tokens: 111, completion_tokens: 222 },
+    });
+
+    expect(mocks.saveRequestDetail.mock.calls[0][0].tokens).toEqual({ prompt_tokens: 111, completion_tokens: 222 });
+  });
+
+  it("reports the byte count when the turn died before any text", () => {
+    const line = vi.fn();
+    const { onStreamAbandoned } = buildOnStreamComplete(makeCtx({ log: { line } }));
+    onStreamAbandoned("stream_error", { contentLength: 0, content: "", thinking: "", usage: null });
+
+    expect(line.mock.calls[0][2]).toContain("no usage");
+    expect(mocks.saveRequestDetail.mock.calls[0][0].response.content).toContain("interrupted");
+    expect(mocks.saveRequestUsage).not.toHaveBeenCalled();
   });
 });
 
@@ -120,6 +167,48 @@ describe("formatDoneLine", () => {
 
   it("names the abort reason instead of fabricating usage", () => {
     const out = formatDoneLine({ usage: null, latency: { total: 900 }, aborted: "stream_error" });
-    expect(out).toBe("DONE 900ms · ABORTED (stream_error)");
+    expect(out).toBe("DONE 900ms · ABORTED (stream_error) · no usage");
+  });
+
+  it("keeps the token counts on an aborted line when they were recovered", () => {
+    const out = formatDoneLine({
+      usage: { prompt_tokens: 12, completion_tokens: 34 },
+      latency: { total: 900 },
+      aborted: "client_aborted",
+    });
+    expect(out).toBe("DONE 900ms · ABORTED (client_aborted) · IN 12 · OUT 34");
+  });
+
+  it("falls back to the partial byte count when no tokens could be recovered", () => {
+    const out = formatDoneLine({ usage: null, latency: { total: 900 }, aborted: "client_aborted", partialBytes: 321 });
+    expect(out).toBe("DONE 900ms · ABORTED (client_aborted) · partial 321B");
+  });
+});
+
+describe("partial snapshot on the disconnect path", () => {
+  it("hands the accumulated text to the stream controller when the client hangs up", async () => {
+    const encoder = new TextEncoder();
+    const chunk = (text) =>
+      `data: {"id":"1","object":"chat.completion.chunk","model":"m","choices":[{"index":0,"delta":{"content":"${text}"},"finish_reason":null}]}\n\n`;
+    const upstreamBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(chunk("hello ") + chunk("world")));
+        // stays open: the client hangs up mid-stream
+      },
+    });
+    const providerResponse = new Response(upstreamBody, { headers: { "content-type": "text/event-stream" } });
+    const streamController = createStreamController({ provider: "codebuddy-intl", model: "m" });
+    const transform = createSSETransformStreamWithLogger(FORMATS.OPENAI, FORMATS.OPENAI, "codebuddy-intl", null, null, "m");
+    const body = pipeWithDisconnect(providerResponse, transform, streamController, null, 30000, 0);
+
+    const reader = body.getReader();
+    await reader.read();
+    await reader.cancel();
+
+    expect(streamController.isConnected()).toBe(false);
+    const partial = streamController.getPartial?.();
+    expect(partial).not.toBeNull();
+    expect(partial.content).toBe("hello world");
+    expect(partial.contentLength).toBe("hello world".length);
   });
 });

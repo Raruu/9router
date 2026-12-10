@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { FORMATS } from "../../open-sse/translator/formats.js";
 import { createSSETransformStreamWithLogger } from "../../open-sse/utils/stream.js";
+import { createStreamController, pipeWithDisconnect } from "../../open-sse/utils/streamHandler.js";
 
 // #4356: a /v1/chat/completions streaming response closed after the final chunk
 // without the `data: [DONE]` terminal frame. Strict OpenAI clients read that as
@@ -102,6 +103,49 @@ describe("streaming terminates with [DONE] for OpenAI clients (#4356)", () => {
     await reader.cancel().catch(() => {});
     expect(countDone(text)).toBe(1);
     expect(completed).not.toBeNull();
+  });
+
+  it("closes the response at the sentinel instead of draining the upstream", async () => {
+    // A keep-alive gateway sends its [DONE] and leaves the body open. Once the
+    // client's terminal frame is out, the response must end and the upstream
+    // fetch must be cancelled — not held open until the client gives up.
+    const encoder = new TextEncoder();
+    let upstreamCancelled = false;
+    const upstreamBody = new ReadableStream({
+      start(controller) {
+        controller.enqueue(encoder.encode(OPENAI_SSE));
+        // never closed on purpose
+      },
+      cancel() {
+        upstreamCancelled = true;
+      },
+    });
+    const providerResponse = new Response(upstreamBody, {
+      headers: { "content-type": "text/event-stream" },
+    });
+    const controller = createStreamController({ provider: "codebuddy-intl", model: "m" });
+    const transform = createSSETransformStreamWithLogger(FORMATS.OPENAI, FORMATS.OPENAI, "codebuddy-intl", null, null, "m");
+    const body = pipeWithDisconnect(providerResponse, transform, controller, null, 30000, 0);
+
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let text = "";
+    let closed = false;
+    const deadline = Date.now() + 1000;
+    while (Date.now() < deadline) {
+      const { value, done } = await reader.read();
+      if (done) { closed = true; break; }
+      text += decoder.decode(value, { stream: true });
+    }
+
+    expect(closed).toBe(true);
+    expect(countDone(text)).toBe(1);
+    // Cancelling the transform's readable propagates to the upstream body over a
+    // few microtasks through the two pipeThrough stages.
+    for (let i = 0; i < 20 && !upstreamCancelled; i += 1) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+    expect(upstreamCancelled).toBe(true);
   });
 
   it("emits exactly one [DONE] when the upstream sent none", async () => {

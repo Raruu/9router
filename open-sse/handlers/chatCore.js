@@ -420,7 +420,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     onDisconnect: (reason) => {
       trackPendingRequest(model, provider, connectionId, false);
       // reason is the controller's { reason, duration } envelope.
-      abandonStreamingDetail?.(typeof reason?.reason === "string" ? reason.reason : "client_disconnected");
+      abandonStreamingDetail?.(typeof reason?.reason === "string" ? reason.reason : "client_disconnected", streamController.getPartial?.());
       if (onDisconnect) onDisconnect(reason);
     },
     onError: (err) => {
@@ -430,7 +430,7 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
       // line and returns a real error response — no stream ever started, so
       // there is no placeholder row to finalize.
       if (message.startsWith("upstream non-SSE")) return;
-      abandonStreamingDetail?.(message === "stream stall timeout" ? "stall_timeout" : "stream_error");
+      abandonStreamingDetail?.(message === "stream stall timeout" ? "stall_timeout" : "stream_error", streamController.getPartial?.());
     },
     // Console label only — the controller uses it for its status lines.
     log, provider: displayProvider, model, reqTag

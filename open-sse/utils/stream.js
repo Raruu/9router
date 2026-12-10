@@ -100,6 +100,17 @@ export function createSSEStream(options = {}) {
   let streamDoneSent = false;  // track duplicate [DONE] across transform + flush
   let finalized = false;
   let completionFlushTimer = null;
+  // Set once the client's terminal frame has gone downstream. The disconnect
+  // wrapper closes the response at that point instead of draining an upstream
+  // that may keep its body open (a keep-alive gateway that already sent [DONE]).
+  let terminalSent = false;
+  // How many chunks were pushed into the readable side. The wrapper needs it to
+  // know when everything queued behind the terminal frame has been delivered —
+  // one upstream chunk can produce several output frames.
+  let enqueuedCount = 0;
+  // Count only successful enqueues: a frame that never reached the readable must
+  // not keep the wrapper waiting for it before closing at the terminal frame.
+  const countingController = (ctl) => (ctl ? { enqueue: (bytes) => { ctl.enqueue(bytes); enqueuedCount += 1; } } : ctl);
 
   // Lane quirk: upstream streams thinking under the OpenRouter aliases
   // (`reasoning` / `reasoning_details[]`) instead of reasoning_content — OpenCode
@@ -139,6 +150,7 @@ export function createSSEStream(options = {}) {
       sourceFormat === FORMATS.OPENAI_RESPONSE;
     if (!streamDoneSent && clientEmitsDoneSentinel) {
       streamDoneSent = true;
+      terminalSent = true;
       const doneOutput = "data: [DONE]\n\n";
       reqLogger?.appendConvertedChunk?.(doneOutput);
       try {
@@ -168,6 +180,16 @@ export function createSSEStream(options = {}) {
     }
   };
 
+  // Read-only view of what the stream has accumulated so far. Used by the
+  // disconnect path: when a client hangs up, flush() never runs, so without this
+  // the abandoned request has no content and no tokens to record.
+  const snapshot = () => ({
+    contentLength: totalContentLength,
+    content: accumulatedContent,
+    thinking: accumulatedThinking,
+    usage: mode === STREAM_MODE.PASSTHROUGH ? usage : state?.usage,
+  });
+
   // Emit the deferred response.completed now — at [DONE], or when the watchdog
   // below gives up on a usage trailer that never arrives.
   const flushPendingCompletion = (controller) => {
@@ -185,8 +207,12 @@ export function createSSEStream(options = {}) {
     finalizeStream(controller);
   };
 
-  return new TransformStream({
-    transform(chunk, controller) {
+  const stream = new TransformStream({
+    transform(chunk, rawController) {
+      const controller = countingController(rawController);
+      // The client already has its terminal frame; anything the upstream still
+      // sends belongs to nobody.
+      if (terminalSent) return;
       if (!ttftAt) ttftAt = Date.now();
       const text = decoder.decode(chunk, { stream: true });
       buffer += text;
@@ -405,6 +431,7 @@ export function createSSEStream(options = {}) {
             controller.enqueue(sharedEncoder.encode(doneOutput));
             openAIResponsesDoneSent = true;
             streamDoneSent = true;   // this path DID emit a downstream sentinel
+            terminalSent = true;
           }
           // Consuming an upstream sentinel is not the same as having emitted one
           // downstream: the client is waiting on a terminal frame in ITS format
@@ -528,10 +555,14 @@ export function createSSEStream(options = {}) {
       }
     },
 
-    flush(controller) {
+    flush(rawController) {
+      const controller = countingController(rawController);
       const evtSummary = Object.entries(eventTypeCounts).map(([k, v]) => `${k}=${v}`).join(",") || "none";
       dbg("SSE", `flush | provider=${provider} | model=${model} | recvLines=${sseLineCount} | emitted=${sseEmittedCount} | events=[${evtSummary}]`);
       trackPendingRequest(model, provider, connectionId, false);
+      // The response already ended at the terminal frame; the disconnect wrapper
+      // closes it there, so there is nothing left to forward.
+      if (terminalSent) return;
       try {
         const remaining = decoder.decode();
         if (remaining) buffer += remaining;
@@ -648,6 +679,13 @@ export function createSSEStream(options = {}) {
       }
     }
   });
+
+  // Hooks the disconnect wrapper reads. Attached to the stream object itself so
+  // the call sites keep passing a plain TransformStream.
+  stream.snapshot = snapshot;
+  stream.isTerminal = () => terminalSent;
+  stream.enqueued = () => enqueuedCount;
+  return stream;
 }
 
 export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, responseModelOverride = null) {

@@ -8,6 +8,7 @@ import { HTTP_STATUS, STREAM_STALL_TIMEOUT_MS, STREAM_FIRST_CHUNK_TIMEOUT_MS } f
 import { buildAbortedResponsesTerminalBytes } from "../../utils/responsesStreamHelpers.js";
 import { buildStreamErrorBytes } from "../../utils/streamHelpers.js";
 import { buildRequestDetail, extractRequestConfig, saveUsageStats, formatDoneLine } from "./requestDetail.js";
+import { hasValidUsage, estimateUsage } from "../../utils/usageTracking.js";
 import { saveRequestDetail } from "@/lib/usageDb.js";
 import { SSE_HEADERS_CORS as SSE_HEADERS } from "../../utils/sseConstants.js";
 import { upstreamResponseHeaders } from "../../utils/upstreamHeaders.js";
@@ -137,7 +138,7 @@ export async function handleStreamingResponse({ providerResponse, provider, mode
 /**
  * Build onStreamComplete callback for streaming usage tracking.
  */
-export function buildOnStreamComplete({ provider, model, connectionId, apiKey, requestStartTime, body, stream, finalBody, translatedBody, clientRawRequest, pxpipe, reqTag, log, thinking }) {
+export function buildOnStreamComplete({ provider, model, connectionId, apiKey, requestStartTime, body, stream, finalBody, translatedBody, clientRawRequest, pxpipe, reqTag, log, thinking, sourceFormat }) {
   const streamDetailId = `${Date.now()}-${Math.random().toString(36).slice(2, 11)}`;
   // One terminal outcome per request: the normal flush tail and the
   // disconnect/error paths race to settle it, and only the first one wins.
@@ -182,27 +183,56 @@ export function buildOnStreamComplete({ provider, model, connectionId, apiKey, r
   //
   // It reuses streamDetailId, so the ON CONFLICT(id) upsert overwrites the
   // placeholder in place instead of adding a row.
-  const onStreamAbandoned = (reason) => {
+  const onStreamAbandoned = (reason, partial = null) => {
     if (settled) return;
     settled = true;
     const label = typeof reason === "string" && reason ? reason : "unknown";
-    const detail = `[Streaming interrupted: ${label}]`;
     const latency = { ttft: 0, total: Date.now() - requestStartTime };
+
+    // What the stream managed to forward before the client hung up. A real
+    // upstream usage trailer wins; otherwise estimate from the forwarded text
+    // the same way finalizeStream does for a stream that ends without one, so
+    // an interrupted turn is still billed instead of vanishing from Usage.
+    const partialContent = typeof partial?.content === "string" ? partial.content : "";
+    const partialThinking = typeof partial?.thinking === "string" ? partial.thinking : "";
+    const partialLength = Number.isFinite(partial?.contentLength)
+      ? partial.contentLength
+      : partialContent.length + partialThinking.length;
+    let tokens = hasValidUsage(partial?.usage) ? partial.usage : null;
+    if (!tokens && partialLength > 0) {
+      tokens = estimateUsage(body, partialLength, sourceFormat);
+    }
+
+    const hasBody = partialContent.length > 0 || partialThinking.length > 0;
+    const detail = hasBody
+      ? partialContent
+      : `[Streaming interrupted: ${label}]`;
     saveRequestDetail(buildRequestDetail({
       provider, model, connectionId,
       latency,
-      tokens: { prompt_tokens: 0, completion_tokens: 0 },
+      tokens: tokens || { prompt_tokens: 0, completion_tokens: 0 },
       request: extractRequestConfig(body, stream),
       providerRequest: finalBody || translatedBody || null,
       providerResponse: detail,
-      response: { content: detail, thinking: null, type: "streaming" },
+      response: { content: detail, thinking: partialThinking || null, type: "streaming" },
       pxpipe,
       thinking,
       status: "cancelled"
     }, { id: streamDetailId })).catch(err => {
       console.error("[RequestDetail] Failed to finalize interrupted stream:", err.message);
     });
-    if (log?.line) log.line(reqTag, "📊", formatDoneLine({ usage: null, latency, aborted: label }));
+
+    if (tokens) {
+      saveUsageStats({ provider, model, tokens, connectionId, apiKey, endpoint: clientRawRequest?.endpoint, label: "STREAM USAGE", silent: true, ttft: 0, totalLatency: latency.total });
+    }
+    if (log?.line) {
+      log.line(reqTag, "📊", formatDoneLine({
+        usage: tokens,
+        latency,
+        aborted: label,
+        partialBytes: tokens ? 0 : partialLength,
+      }));
+    }
   };
 
   return { onStreamComplete, onStreamAbandoned, isSettled: () => settled, streamDetailId };
