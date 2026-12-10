@@ -15,6 +15,9 @@ import { LIVE_CATALOG_PROVIDERS, pickProviderCatalog } from "@/shared/utils/mode
 import { parseSearchQuery, matchesSearch } from "@/shared/utils/modelSearchFilter";
 import { getDeactivatedProviderIds } from "@/shared/utils/connectionStatus";
 import { NO_AUTH_PROVIDER_IDS, liveModelCaps } from "@/shared/utils/selectableModels";
+// Qoder's alias table renames its catalog entries; selectableModels.js imports it
+// for buildStandardProviderModels, but this picker's own merge below needs it too.
+import { applyQoderModelNames } from "@/shared/utils/providerCustomModels";
 
 // Provider order: OAuth first, then Free Tier, then API Key (matches dashboard/providers)
 const PROVIDER_ORDER = [
