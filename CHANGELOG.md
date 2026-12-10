@@ -1,3 +1,8 @@
+# v0.5.131-3 (2026-12-10)
+
+## Fixes
+- **Dashboard**: the model picker crashed with `ReferenceError: applyQoderModelNames is not defined` — the v0.5.131 merge moved the helper into `selectableModels.js` and dropped the modal's import while the fork's call site stayed. `/dashboard/endpoint` mounts the picker on load, so the whole page failed; the combo, CLI-tool and thinking-classifier pickers failed when opened.
+
 # v0.5.131-2 (2026-12-10)
 
 ## Fixes
