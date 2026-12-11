@@ -20,13 +20,15 @@ describe("model catalog precedence", () => {
     hardcodedRules: [
       { provider: "*", pattern: "*foo*", data: { capabilities: { tools: true, contextWindow: 200000 }, pricing: { cached: 1 } } },
     ],
-    customModels: [{ providerAlias: "acme", id: "foo-special", caps: { reasoning: false, audioInput: true } }],
+    // Custom-model caps only ever declare support: an unticked checkbox is
+    // "not declared", not an explicit false (see customCapsOverride.js).
+    customModels: [{ providerAlias: "acme", id: "foo-special", caps: { audioInput: true } }],
   };
 
   it("field-merges sources with explicit false and deterministic specificity", () => {
     const resolver = createCatalogResolver(rules);
     expect(resolver.getCapabilities("acme", "foo-special", { tools: true, pdf: true })).toEqual({
-      tools: false, pdf: true, vision: false, reasoning: false, audioInput: true,
+      tools: false, pdf: true, vision: false, reasoning: true, audioInput: true,
     });
     expect(resolver.getPricing("acme", "foo-special", { cached: 1 })).toEqual({ cached: 1, input: 7, output: 8 });
   });
@@ -93,7 +95,9 @@ describe("model catalog precedence", () => {
     const resolver = createCatalogResolver(rules);
     setCatalogSource(resolver);
     setCatalogPricingSource(resolver);
-    expect(getCapabilitiesForModel("acme", "foo-special")).toMatchObject({ vision: false, tools: false, reasoning: false, audioInput: true });
+    // reasoning comes from the OpenRouter rule: a custom-model row can only
+    // declare support, so an unticked box no longer erases it.
+    expect(getCapabilitiesForModel("acme", "foo-special")).toMatchObject({ vision: false, tools: false, reasoning: true, audioInput: true });
     expect(getPricingForModel("acme", "foo-special")).toEqual({ input: 7, output: 8 });
   });
 

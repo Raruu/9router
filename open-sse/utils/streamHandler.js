@@ -100,10 +100,13 @@ export function createStreamController({ onDisconnect, onError, log, provider, m
  * @param {function} [onAbortTerminal] - Receives a human-readable abort
  * message and returns terminal SSE bytes to emit downstream.
  */
-export function createDisconnectAwareStream(transformStream, streamController, onAbortTerminal = null) {
+export function createDisconnectAwareStream(transformStream, streamController, onAbortTerminal = null, isTerminal = null, enqueued = null) {
   const reader = transformStream.readable.getReader();
   const writer = transformStream.writable.getWriter();
   let terminalEmitted = false;
+  // Chunks handed to the consumer so far. The response may only close once
+  // everything the transform queued behind the terminal frame has gone out.
+  let delivered = 0;
 
   // Emit a synthesized terminal payload (e.g. Responses response.failed + [DONE]) once
   const emitTerminal = (controller) => {
@@ -117,6 +120,17 @@ export function createDisconnectAwareStream(transformStream, streamController, o
 
   return new ReadableStream({
     async pull(controller) {
+      // The client's terminal frame already went downstream. End the response
+      // here instead of draining an upstream that may keep its body open (a
+      // keep-alive gateway that already sent [DONE]) — the consumer keeps
+      // pulling after the sentinel, so this fires right away.
+      if (isTerminal?.() && delivered >= (enqueued?.() ?? Infinity)) {
+        reader.cancel().catch(() => {});
+        streamController.handleComplete();
+        controller.close();
+        return;
+      }
+
       if (!streamController.isConnected()) {
         emitTerminal(controller);
         controller.close();
@@ -131,6 +145,7 @@ export function createDisconnectAwareStream(transformStream, streamController, o
           controller.close();
           return;
         }
+        delivered += 1;
         controller.enqueue(value);
       } catch (error) {
         const wasConnected = streamController.isConnected();
@@ -274,10 +289,19 @@ export function pipeWithDisconnect(providerResponse, transformStream, streamCont
     .pipeThrough(upstreamTap)
     .pipeThrough(transformStream);
 
+  // The transform exposes `snapshot`/`isTerminal`; the wrapper needs both: the
+  // snapshot to account for a stream that dies before flush(), and the terminal
+  // flag to close the response at the sentinel instead of waiting for upstream EOF.
+  // chatCore holds the raw controller, so the snapshot hook goes there; the
+  // wrapped one is only used inside this module.
+  streamController.getPartial = () => transformStream.snapshot?.() ?? null;
+
   return createDisconnectAwareStream(
     { readable: transformedBody, writable: { getWriter: () => ({ abort: () => Promise.resolve() }) } },
     wrappedController,
-    onAbortTerminal ? () => onAbortTerminal(abortMessage) : null
+    onAbortTerminal ? () => onAbortTerminal(abortMessage) : null,
+    () => transformStream.isTerminal?.() === true,
+    () => transformStream.enqueued?.() ?? 0
   );
 }
 

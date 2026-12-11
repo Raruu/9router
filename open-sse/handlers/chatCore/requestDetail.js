@@ -141,12 +141,13 @@ export function buildRequestDetail(base, overrides = {}) {
 }
 
 // Build the "done" summary: duration, ttft, in/out tokens with cache breakdown
-export function formatDoneLine({ usage, latency }) {
+export function formatDoneLine({ usage, latency, aborted, partialBytes = 0 }) {
   const u = canonicalizeUsage(usage) || usage || {};
   const inTok = u.prompt_tokens ?? u.input_tokens ?? 0;
   const outTok = u.completion_tokens ?? u.output_tokens ?? 0;
   const cacheRead = u.cached_tokens ?? u.cache_read_input_tokens ?? u.prompt_tokens_details?.cached_tokens ?? 0;
   const cacheCreate = u.cache_creation_input_tokens ?? 0;
+  const ttftStr = latency?.ttft ? ` · TTFT ${latency.ttft}ms` : "";
   let inStr = `IN ${inTok}`;
   if (cacheRead || cacheCreate) {
     const parts = [];
@@ -154,8 +155,13 @@ export function formatDoneLine({ usage, latency }) {
     if (cacheCreate) parts.push(`+${cacheCreate}`);
     inStr += ` (CACHE ${parts.join(" ")})`;
   }
-  const ttftStr = latency?.ttft ? ` · TTFT ${latency.ttft}ms` : "";
-  return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${inStr} · OUT ${outTok}`;
+  const usageStr = `${inStr} · OUT ${outTok}`;
+  if (!aborted) return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${usageStr}`;
+  // Interrupted: name the reason, and report what was recovered — either the
+  // estimated tokens of the partial turn or, when nothing was forwarded yet,
+  // how many bytes of it there were.
+  const recovered = inTok || outTok ? usageStr : partialBytes > 0 ? `partial ${partialBytes}B` : "no usage";
+  return `DONE ${latency?.total ?? 0}ms${ttftStr} · ABORTED (${aborted}) · ${recovered}`;
 }
 
 export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, endpoint, label = "USAGE", silent = false, ttft = 0, totalLatency = 0 }) {

@@ -100,6 +100,17 @@ export function createSSEStream(options = {}) {
   let streamDoneSent = false;  // track duplicate [DONE] across transform + flush
   let finalized = false;
   let completionFlushTimer = null;
+  // Set once the client's terminal frame has gone downstream. The disconnect
+  // wrapper closes the response at that point instead of draining an upstream
+  // that may keep its body open (a keep-alive gateway that already sent [DONE]).
+  let terminalSent = false;
+  // How many chunks were pushed into the readable side. The wrapper needs it to
+  // know when everything queued behind the terminal frame has been delivered —
+  // one upstream chunk can produce several output frames.
+  let enqueuedCount = 0;
+  // Count only successful enqueues: a frame that never reached the readable must
+  // not keep the wrapper waiting for it before closing at the terminal frame.
+  const countingController = (ctl) => (ctl ? { enqueue: (bytes) => { ctl.enqueue(bytes); enqueuedCount += 1; } } : ctl);
 
   // Lane quirk: upstream streams thinking under the OpenRouter aliases
   // (`reasoning` / `reasoning_details[]`) instead of reasoning_content — OpenCode
@@ -109,10 +120,43 @@ export function createSSEStream(options = {}) {
 
   // Usage/logging tail, callable from transform() as well as flush(): a client that
   // closes right after the terminal event cancels the reader, and flush() never runs.
-  const finalizeStream = () => {
+  // `ctl` is the TransformStream controller when one is in scope, so the terminal
+  // [DONE] frame can still be enqueued on the way out.
+  const finalizeStream = (ctl) => {
     if (completionFlushTimer) { clearTimeout(completionFlushTimer); completionFlushTimer = null; }
     if (finalized) return;
     finalized = true;
+
+    // Terminate the SSE stream the way the CLIENT's format expects.
+    //
+    // Previously the [DONE] sentinel was only emitted for the Responses
+    // passthrough shape, so a plain /v1/chat/completions client talking to a
+    // translating or passthrough stream got a final chunk with finish_reason
+    // and then a bare close. Strict OpenAI clients treat the missing sentinel as
+    // a truncated stream: Cline's AI SDK raised "Response stream ended without a
+    // finish reason" and failed the run. #4356
+    //
+    // finalizeStream is the one place every path converges — transform, tail
+    // flush, and abort — so terminating here covers all of them.
+    //
+    // The sentinel belongs to the CLIENT's format, which is `sourceFormat` here
+    // (translateResponse goes targetFormat -> openai -> sourceFormat, and the
+    // output is formatted with sourceFormat). Checking the upstream format would
+    // hand `data: [DONE]` to a Gemini/Claude client talking to an OpenAI-shaped
+    // provider — Gemini-family parsers reject it with a 400 syntax error.
+    const clientEmitsDoneSentinel =
+      sourceFormat === FORMATS.OPENAI ||
+      sourceFormat === FORMATS.OPENAI_RESPONSES ||
+      sourceFormat === FORMATS.OPENAI_RESPONSE;
+    if (!streamDoneSent && clientEmitsDoneSentinel) {
+      streamDoneSent = true;
+      terminalSent = true;
+      const doneOutput = "data: [DONE]\n\n";
+      reqLogger?.appendConvertedChunk?.(doneOutput);
+      try {
+        ctl?.enqueue(sharedEncoder.encode(doneOutput));
+      } catch { /* controller already closed */ }
+    }
 
     const isPassthrough = mode === STREAM_MODE.PASSTHROUGH;
     let finalUsage = isPassthrough ? usage : state?.usage;
@@ -136,6 +180,16 @@ export function createSSEStream(options = {}) {
     }
   };
 
+  // Read-only view of what the stream has accumulated so far. Used by the
+  // disconnect path: when a client hangs up, flush() never runs, so without this
+  // the abandoned request has no content and no tokens to record.
+  const snapshot = () => ({
+    contentLength: totalContentLength,
+    content: accumulatedContent,
+    thinking: accumulatedThinking,
+    usage: mode === STREAM_MODE.PASSTHROUGH ? usage : state?.usage,
+  });
+
   // Emit the deferred response.completed now — at [DONE], or when the watchdog
   // below gives up on a usage trailer that never arrives.
   const flushPendingCompletion = (controller) => {
@@ -147,11 +201,18 @@ export function createSSEStream(options = {}) {
       controller.enqueue(sharedEncoder.encode(output));
       sseEmittedCount++;
     }
-    finalizeStream();
+    // Pass the controller so a deferred response.completed still terminates the
+    // stream for an OpenAI-family target: finalizing without it would set the
+    // `finalized` guard before the caller can emit the sentinel.
+    finalizeStream(controller);
   };
 
-  return new TransformStream({
-    transform(chunk, controller) {
+  const stream = new TransformStream({
+    transform(chunk, rawController) {
+      const controller = countingController(rawController);
+      // The client already has its terminal frame; anything the upstream still
+      // sends belongs to nobody.
+      if (terminalSent) return;
       if (!ttftAt) ttftAt = Date.now();
       const text = decoder.decode(chunk, { stream: true });
       buffer += text;
@@ -323,7 +384,7 @@ export function createSSEStream(options = {}) {
           reqLogger?.appendConvertedChunk?.(output);
           controller.enqueue(sharedEncoder.encode(output));
           // Responses clients (codex CLI) close on response.completed instead of [DONE]
-          if (responsesTerminal) finalizeStream();
+          if (responsesTerminal) finalizeStream(controller);
           continue;
         }
 
@@ -368,9 +429,18 @@ export function createSSEStream(options = {}) {
             const doneOutput = "data: [DONE]\n\n";
             reqLogger?.appendConvertedChunk?.(doneOutput);
             controller.enqueue(sharedEncoder.encode(doneOutput));
+            openAIResponsesDoneSent = true;
+            streamDoneSent = true;   // this path DID emit a downstream sentinel
+            terminalSent = true;
           }
-          streamDoneSent = true;
-          if (keepsOpenAIResponsesFormat) openAIResponsesDoneSent = true;
+          // Consuming an upstream sentinel is not the same as having emitted one
+          // downstream: the client is waiting on a terminal frame in ITS format
+          // regardless of what upstream sent. streamDoneSent is left untouched
+          // when the block above did not run, so finalizeStream() still
+          // terminates the stream for an OpenAI-family target. Setting it
+          // unconditionally here is what suppressed the client's [DONE] and made
+          // strict readers (Cline) fail the run. #4356
+          finalizeStream(controller);
           continue;
         }
 
@@ -423,7 +493,7 @@ export function createSSEStream(options = {}) {
           currentOpenAIResponsesEvent = null;
           sseEmittedCount++;
           // Responses clients (codex) close on response.completed instead of [DONE]
-          if (openAIResponsesTerminalSeen) finalizeStream();
+          if (openAIResponsesTerminalSeen) finalizeStream(controller);
           continue;
         }
 
@@ -485,10 +555,14 @@ export function createSSEStream(options = {}) {
       }
     },
 
-    flush(controller) {
+    flush(rawController) {
+      const controller = countingController(rawController);
       const evtSummary = Object.entries(eventTypeCounts).map(([k, v]) => `${k}=${v}`).join(",") || "none";
       dbg("SSE", `flush | provider=${provider} | model=${model} | recvLines=${sseLineCount} | emitted=${sseEmittedCount} | events=[${evtSummary}]`);
       trackPendingRequest(model, provider, connectionId, false);
+      // The response already ended at the terminal frame; the disconnect wrapper
+      // closes it there, so there is nothing left to forward.
+      if (terminalSent) return;
       try {
         const remaining = decoder.decode();
         if (remaining) buffer += remaining;
@@ -520,7 +594,7 @@ export function createSSEStream(options = {}) {
             controller.enqueue(sharedEncoder.encode(doneOutput));
           }
 
-          finalizeStream();
+          finalizeStream(controller);
           return;
         }
 
@@ -598,13 +672,20 @@ export function createSSEStream(options = {}) {
           streamDoneSent = true;
         }
 
-        finalizeStream();
+        finalizeStream(controller);
       } catch (error) {
         console.log("Error in flush:", error);
-        finalizeStream();
+        finalizeStream(controller);
       }
     }
   });
+
+  // Hooks the disconnect wrapper reads. Attached to the stream object itself so
+  // the call sites keep passing a plain TransformStream.
+  stream.snapshot = snapshot;
+  stream.isTerminal = () => terminalSent;
+  stream.enqueued = () => enqueuedCount;
+  return stream;
 }
 
 export function createSSETransformStreamWithLogger(targetFormat, sourceFormat, provider = null, reqLogger = null, toolNameMap = null, model = null, connectionId = null, body = null, onStreamComplete = null, apiKey = null, customToolNames = null, credentials = null, responseModelOverride = null) {

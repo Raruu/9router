@@ -1,9 +1,56 @@
+# v0.5.131-3 (2026-12-10)
+
+## Fixes
+- **Dashboard**: the model picker crashed with `ReferenceError: applyQoderModelNames is not defined` — the v0.5.131 merge moved the helper into `selectableModels.js` and dropped the modal's import while the fork's call site stayed. `/dashboard/endpoint` mounts the picker on load, so the whole page failed; the combo, CLI-tool and thinking-classifier pickers failed when opened.
+
+# v0.5.131-2 (2026-12-10)
+
+## Fixes
+- **Stream**: every OpenAI-format stream now ends with `data: [DONE]`. An `openai → openai` stream consumed the upstream sentinel and sent none of its own, so a strict reader (Cline, the OpenAI SDK) saw a truncated turn and hung up — the requests that printed a `▶ POST` line with no outcome. The sentinel is scoped to the client's format, so Gemini/Claude clients still get a plain close.
+- **Stream**: a stream that is interrupted — client hang-up, stall watchdog, mid-stream reset — is now finalized and logged as `📊 DONE … ABORTED (<reason>)` instead of leaving a bare `▶ POST`. Its request-detail row is marked `cancelled` instead of a `success` placeholder stuck at "[Streaming in progress...]".
+- **Usage**: an interrupted stream now records the partial turn — the upstream usage trailer when one arrived, otherwise an estimate from the forwarded text — so the request appears in Usage and is billed instead of vanishing.
+- **Stream**: the response now ends at the terminal frame, cancelling the upstream fetch instead of draining a body a keep-alive gateway may hold open after `[DONE]`.
+
+# v0.5.131-1 (2026-12-10)
+
+Merged upstream v0.5.131 into the fork. This section includes the full upstream
+release notes and the fork-side merge work.
+
+
+## Features
+- **Claude**: ride the Claude Code TLS wire to first-party Anthropic — replay the captured ClientHello and handshake through wreq-js and write request headers in Claude Code's order and casing, falling back to the native path while wreq-js loads or when a TLS-inspecting proxy makes the handshake fail; bump wreq-js to 3.3.0 and reinstall a runtime copy below the declared floor instead of importing it.
+- **xAI**: add Grok speech synthesis and file transcription.
+- **Search**: add the Desearch web search provider.
+
+## Fixes
+- **Claude**: keep signed thinking across turns and signature format changes — recognise the CAIS/CAQS envelope, stop dropping signed-but-textless blocks Anthropic accepts, remember signatures issued through the gateway so a future format replays without a code change, keep signed thinking server-side for clients that only receive reasoning text, and resend once without restored blocks when Anthropic rejects them.
+- **OpenDesign Go**: lift the chat-lane reasoning alias so `delta.reasoning` reaches OpenAI-shaped clients as thinking, matching the Responses lane.
+- **Codex**: strip the unsupported `uniqueItems` tool schema keyword on dispatch; return image token usage in JSON, the final streaming done event and binary response headers.
+- **Muse Web**: seed `__Host-` cookies host-only so Chrome stops rejecting the whole `addCookies()` batch with "Invalid cookie fields".
+- **Mistral**: route Vibe-scoped keys through `metadata.call_source = "vibe_code"` so requests bill against `vibe_budget` instead of failing with HTTP 402 once `api_budget` is exhausted.
+- **Tailscale**: probe the daemon with `execFileSync` so pgrep no longer matches its own `/bin/sh` wrapper on dash systems, restoring Enable and the watchdog.
+- **TTS**: fall back to `ttsConfig.models` and forward the body voice for config-driven providers such as Fish Audio, and clear the unavailable account state after a successful speech request.
+- **STT**: use the Gemini Live `BidiGenerateContent` wire protocol for audio uploads — stream PCM as `realtimeInput.audio`, wait for the `setupComplete` ack, close with `audioStreamEnd`, and register `gemini-3.5-transcribe-live` with TEXT response modality.
+- **HuggingFace**: send fal's own JSON through the Inference Providers router for `fal-ai` paths while self-hosted endpoints keep the legacy `{ inputs }` payload and binary reply.
+- **Kiro**: send `TokenType` in catalog refresh for API-key and external-IdP credentials so the live catalog populates instead of falling back to the static one.
+- **Capabilities**: GLM-5.4 accepts image, video and document input; honor the capabilities a user declares for a custom model by reading the `customModels` kv scope server-side and applying only explicit booleans.
+- **Models**: show registered custom models in typed pickers by filtering the catalog and registrations by the requested kind before deduplicating.
+- **Fallback**: back off on provider quota wording the rules table missed — `rate_limit_exceeded`, tokens/requests per minute and "exceeded your current quota" now lock the model and skip the throttled member instead of retrying it for the whole quota window.
+- **Proxy**: cap keep-alive and replay stale sockets on the proxy dispatcher.
+
+## Fork merge notes
+- **Providers**: kept the per-key **Always unlock** policy (no automatic cooldowns, Combo Retries backoff preserved, manual locks still honored) and the Responses `response.failed`/`error` stream retry handling.
+- **Thinking controls**: kept the Chat-Completions-only `thinkingParam` and the Responses `reasoning:{effort,summary:"auto"}` nesting alongside upstream's signed-thinking retention.
+- **Capabilities**: merged upstream's declared-caps reader into the fork's resolver, so a custom model's ticked boxes only ever turn a capability on, and the fork's context-window percentage and output-clamp rules still apply. The catalog resolver now follows the same rule for custom rows.
+- **Images**: binary image replies keep the fork's magic-byte Content-Type and gain upstream's per-adapter headers (Codex image token usage).
+- **Custom nodes**: kept per-kind STT/TTS/image endpoints (`kindBaseUrls`) and the compatible-node pickers, with upstream's typed custom-model registration filtering.
+- **Claude**: adopted the [CC] TLS wire via wreq-js 3.3.0, the account identity cache and the signed-thinking store.
+- **Baselines/tests**: provider, alias (now including `desearch`) and OAuth snapshots verify byte-for-byte; the full suite is 5,755 passed, 17 known failures, 27 pending and 1 todo.
+
 # v0.5.128-1 (2026-12-07)
 
 Merged upstream v0.5.128 into the fork. This section includes the full upstream
 release notes and the fork-side merge work.
-
-
 ## Features
 - **RTK**: add pytest and `go test -json` filters that keep failures verbatim (whole FAILURES/ERRORS section, every line of a failed test, package and build errors) while dropping passing output; normalize ANSI/OSC, carriage-return redraws and trailing blanks upstream-style, and exempt Read/read_file/view results so a later Edit still matches the bytes on disk.
 - **Dashboard**: add Reconnect to an OAuth connection — rerun the provider login and write the new tokens onto the same row, keeping id, name, priority, settings and clearing stale errors and locks.
