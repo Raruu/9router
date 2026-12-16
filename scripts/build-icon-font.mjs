@@ -6,11 +6,12 @@ import * as hb from "harfbuzzjs";
 import subsetFont from "subset-font";
 
 const ROOT = resolve(fileURLToPath(new URL("..", import.meta.url)));
-const SOURCE_FONT = join(ROOT, "node_modules/material-symbols/material-symbols-outlined.woff2");
-const OUTPUT_FONT = join(ROOT, "src/app/fonts/material-symbols-outlined.woff2");
-const SCAN_DIRS = ["src", "open-sse/providers/registry", "open-sse/config"];
+export const SOURCE_FONT = join(ROOT, "node_modules/material-symbols/material-symbols-outlined.woff2");
+export const OUTPUT_FONT = join(ROOT, "src/app/fonts/material-symbols-outlined.woff2");
+export const SCAN_DIRS = ["src", "open-sse/providers/registry", "open-sse/config"];
 const FALLBACK_TEXT = "abcdefghijklmnopqrstuvwxyz_0123456789";
 const ICON_CLASS = "material-symbols-outlined";
+const QUOTED_TOKEN = /["'`]([a-z][a-z0-9_]*)["'`]/g;
 
 async function listFiles(dir) {
   const entries = await readdir(dir, { withFileTypes: true });
@@ -27,13 +28,16 @@ async function listFiles(dir) {
   return files;
 }
 
-function extractCandidates(source) {
+// Icon names supplied through icon-labelled lines or rendered as literal JSX
+// text inside an icon span. Quoted literals are also collected separately by
+// collectIconCandidates, so data maps that don't spell out `icon` (e.g.
+// PROFILE_ICON_BY_NAME) are covered too.
+function extractHeuristicCandidates(source) {
   const candidates = new Set();
-  const quotePattern = /["'`]([a-z][a-z0-9_]*)["'`]/g;
 
   for (const line of source.split("\n")) {
     if (/\bicon\b/i.test(line)) {
-      for (const match of line.matchAll(quotePattern)) candidates.add(match[1]);
+      for (const match of line.matchAll(QUOTED_TOKEN)) candidates.add(match[1]);
     }
   }
 
@@ -41,13 +45,31 @@ function extractCandidates(source) {
     const tail = source.slice(match.index, match.index + 320);
     const text = tail.match(/>\s*([a-z][a-z0-9_]*)\s*</);
     if (text) candidates.add(text[1]);
-    for (const quoted of tail.matchAll(quotePattern)) candidates.add(quoted[1]);
+    for (const quoted of tail.matchAll(QUOTED_TOKEN)) candidates.add(quoted[1]);
   }
 
   return candidates;
 }
 
-async function main() {
+/**
+ * Every icon name referenced by the dashboard sources: all quoted lowercase
+ * tokens plus the icon-labelled/JSX-text extraction above. The caller filters
+ * this down to names that are real icon ligatures in the source font.
+ */
+export async function collectIconCandidates(root = ROOT) {
+  const candidates = new Set();
+  for (const dir of SCAN_DIRS) {
+    for (const file of await listFiles(join(root, dir))) {
+      const source = await readFile(file, "utf8");
+      for (const quoted of source.matchAll(QUOTED_TOKEN)) candidates.add(quoted[1]);
+      for (const candidate of extractHeuristicCandidates(source)) candidates.add(candidate);
+    }
+  }
+  return candidates;
+}
+
+/** Load the full Material Symbols font and its glyph → codepoint table. */
+export async function loadSourceFont() {
   const sourceBuffer = await readFile(SOURCE_FONT);
   const sourceTtf = await fontverter.convert(sourceBuffer, "truetype");
   const sourceFace = new hb.Face(new hb.Blob(sourceTtf));
@@ -61,16 +83,15 @@ async function main() {
     glyphToCodepoints.get(glyph).push(codepoint);
   }
 
-  const candidates = new Set();
-  for (const dir of SCAN_DIRS) {
-    for (const file of await listFiles(join(ROOT, dir))) {
-      if (file.endsWith(".json")) continue;
-      for (const candidate of extractCandidates(await readFile(file, "utf8"))) {
-        candidates.add(candidate);
-      }
-    }
-  }
+  return { sourceBuffer, sourceFont, glyphToCodepoints };
+}
 
+/**
+ * Keep candidates that shape to a single icon glyph. The glyph must be mapped
+ * to a Private Use Area codepoint so ordinary words that happen to also be
+ * spelled like an icon name can't sneak in.
+ */
+export function resolveIcons(candidates, { sourceFont, glyphToCodepoints }) {
   const icons = new Map();
   for (const name of [...candidates].sort()) {
     const buffer = new hb.Buffer();
@@ -83,6 +104,13 @@ async function main() {
     if (!codepoints.some((codepoint) => codepoint >= 0xe000)) continue;
     icons.set(name, glyphs[0]);
   }
+  return icons;
+}
+
+async function main() {
+  const { sourceBuffer, sourceFont, glyphToCodepoints } = await loadSourceFont();
+  const candidates = await collectIconCandidates(ROOT);
+  const icons = resolveIcons(candidates, { sourceFont, glyphToCodepoints });
 
   const codepoints = new Set();
   for (const glyph of icons.values()) {
@@ -119,7 +147,10 @@ async function main() {
   );
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+const isEntryPoint = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isEntryPoint) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}
