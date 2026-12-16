@@ -2,8 +2,8 @@
 
 import { Suspense, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
-import { RequestLogger, CardSkeleton, SegmentedControl } from "@/shared/components";
-import UsageStats from "@/shared/components/UsageStats";
+import { RequestLogger, SegmentedControl } from "@/shared/components";
+import UsageStats, { UsagePageSkeleton, UsageStatsSkeleton } from "@/shared/components/UsageStats";
 import RequestDetailsTab from "./components/RequestDetailsTab";
 import SettingsTab from "./components/SettingsTab";
 
@@ -18,7 +18,7 @@ const PERIODS = [
 
 export default function UsagePage() {
   return (
-    <Suspense fallback={<CardSkeleton />}>
+    <Suspense fallback={<UsagePageSkeleton />}>
       <UsageContent />
     </Suspense>
   );
@@ -68,7 +68,7 @@ function UsageContent() {
       </div>
 
       {activeTab === "overview" && (
-        <Suspense fallback={<CardSkeleton />}>
+        <Suspense fallback={<UsageStatsSkeleton />}>
           <UsageStats period={period} setPeriod={setPeriod} hidePeriodSelector />
         </Suspense>
       )}

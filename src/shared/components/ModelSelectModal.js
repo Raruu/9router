@@ -14,6 +14,7 @@ import { filterModelSelectGroups } from "@/shared/utils/modelSelectFilter";
 import { LIVE_CATALOG_PROVIDERS, pickProviderCatalog } from "@/shared/utils/modelSelectCatalog";
 import { parseSearchQuery, matchesSearch } from "@/shared/utils/modelSearchFilter";
 import { getDeactivatedProviderIds } from "@/shared/utils/connectionStatus";
+import { translate } from "@/i18n/runtime";
 import { NO_AUTH_PROVIDER_IDS, liveModelCaps } from "@/shared/utils/selectableModels";
 // Qoder's alias table renames its catalog entries; selectableModels.js imports it
 // for buildStandardProviderModels, but this picker's own merge below needs it too.
@@ -660,7 +661,7 @@ export default function ModelSelectModal({
       footer={null}
     >
       {/* Info bar */}
-      <div className="flex items-center gap-2 mb-3 px-2.5 py-2 bg-primary/8 border border-primary/20 rounded-lg text-xs text-text-muted">
+      <div className="flex items-center gap-2 mb-3 px-2.5 py-2 bg-brand-500/8 border border-brand-500/20 rounded-lg text-xs text-text-muted">
         <span className="material-symbols-outlined text-primary shrink-0" style={{ fontSize: "14px" }}>info</span>
         <span>
           {allowProviderWildcard
@@ -688,7 +689,7 @@ export default function ModelSelectModal({
           />
           <div className="absolute right-2 top-1/2 -translate-y-1/2 flex items-center gap-1">
             {parsedQuery.isRegex && (
-              <span className="text-[10px] px-1 py-0.2 rounded bg-primary/10 text-primary font-mono font-medium">
+              <span className="text-[10px] px-1 py-0.2 rounded bg-brand-500/10 text-primary font-mono font-medium">
                 regex
               </span>
             )}
@@ -713,9 +714,9 @@ export default function ModelSelectModal({
         {!closeOnSelect && visibleModels.length > 0 && (
           <div className="flex items-center justify-between px-1 text-[11px] text-text-muted">
             <span className="flex items-center gap-1.5">
-              <span>{visibleModels.length} models</span>
+              <span>{visibleModels.length} {translate("models")}</span>
               {addedModelValues.length > 0 && (
-                <span className="text-primary font-medium">({addedModelValues.length} selected)</span>
+                <span className="text-primary font-medium">({addedModelValues.length} {translate("selected")})</span>
               )}
             </span>
             <div className="flex items-center gap-1.5">
@@ -723,10 +724,10 @@ export default function ModelSelectModal({
                 <button
                   type="button"
                   onClick={handleSelectAllVisible}
-                  className="px-2 py-0.5 rounded text-[11px] font-medium bg-primary/10 text-primary hover:bg-primary/20 transition-colors cursor-pointer"
+                  className="px-2 py-0.5 rounded text-[11px] font-medium bg-brand-500/10 text-primary hover:bg-brand-500/20 transition-colors cursor-pointer"
                   title="Select all filtered models"
                 >
-                  Select All ({visibleUnadded.length})
+                  {translate("Select All")} ({visibleUnadded.length})
                 </button>
               )}
               {visibleAdded.length > 0 && (
@@ -736,7 +737,7 @@ export default function ModelSelectModal({
                   className="px-2 py-0.5 rounded text-[11px] font-medium bg-border/40 text-text-muted hover:text-text-main hover:bg-border/60 transition-colors cursor-pointer"
                   title="Deselect all filtered models"
                 >
-                  Deselect All ({visibleAdded.length})
+                  {translate("Deselect All")} ({visibleAdded.length})
                 </button>
               )}
             </div>
@@ -764,10 +765,10 @@ export default function ModelSelectModal({
                     className={`
                       px-2 py-1 rounded-xl text-xs font-medium transition-all border hover:cursor-pointer flex items-center gap-1
                       ${isSelected
-                        ? "bg-primary text-white border-primary"
+                        ? "bg-brand-500/10 text-primary border-brand-500/40"
                         : addedModelValues.includes(combo.name)
-                          ? "bg-primary border-primary text-white hover:bg-primary-hover"
-                          : "bg-surface border-border text-text-main hover:border-primary/50 hover:bg-primary/5"
+                          ? "bg-brand-500/10 border-brand-500/40 text-primary hover:bg-brand-500/15"
+                          : "bg-surface border-border text-text-main hover:border-brand-500/50 hover:bg-brand-500/5"
                       }
                     `}
                   >
@@ -801,11 +802,11 @@ export default function ModelSelectModal({
                   <button
                     type="button"
                     onClick={() => handleSelect({ value: wildcardValue, name: wildcardValue })}
-                    title={isWildcardAdded ? `Click to remove wildcard ${wildcardValue}` : `Click to allow all models from ${group.name} (${wildcardValue})`}
+                    title={isWildcardAdded ? `${translate("Click to remove wildcard")} ${wildcardValue}` : `${translate("Click to allow all models from")} ${group.name} (${wildcardValue})`}
                     className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-xs font-medium transition-all cursor-pointer border ${
                       isWildcardAdded
-                        ? "bg-primary text-white border-primary shadow-2xs hover:bg-primary-hover"
-                        : "text-primary border-transparent hover:bg-primary/10 hover:border-primary/20"
+                        ? "bg-brand-500/10 text-primary border-brand-500/40 shadow-2xs hover:bg-brand-500/90"
+                        : "text-primary border-transparent hover:bg-brand-500/10 hover:border-brand-500/20"
                     }`}
                   >
                     {isWildcardAdded && (
@@ -838,12 +839,12 @@ export default function ModelSelectModal({
                     className={`
                       px-2 py-1 rounded-xl text-xs font-medium transition-all border hover:cursor-pointer
                       ${isPlaceholder
-                        ? "border-dashed border-border text-text-muted hover:border-primary/50 hover:text-primary bg-surface italic"
+                        ? "border-dashed border-border text-text-muted hover:border-brand-500/50 hover:text-primary bg-surface italic"
                         : isSelected
-                          ? "bg-primary text-white border-primary"
+                          ? "bg-brand-500/10 text-primary border-brand-500/40"
                           : addedModelValues.includes(model.value)
-                            ? "bg-primary border-primary text-white hover:bg-primary-hover"
-                            : "bg-surface border-border text-text-main hover:border-primary/50 hover:bg-primary/5"
+                            ? "bg-brand-500/10 border-brand-500/40 text-primary hover:bg-brand-500/15"
+                            : "bg-surface border-border text-text-main hover:border-brand-500/50 hover:bg-brand-500/5"
                       }
                     `}
                   >

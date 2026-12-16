@@ -8,6 +8,7 @@ import {
 } from "@/shared/constants/apiKeyLimits";
 import { keyAccessFromColumns, keyAccessToColumns } from "@/shared/utils/keyAccess.js";
 import { KEY_ACCESS_UNRESTRICTED } from "@/shared/constants/keyAccess.js";
+import { isKeyExpired } from "@/shared/utils/keyLimits.js";
 
 function rowToKey(row) {
   if (!row) return null;
@@ -15,6 +16,7 @@ function rowToKey(row) {
     id: row.id,
     key: row.key,
     name: row.name,
+    note: row.note || null,
     machineId: row.machineId,
     isActive: row.isActive === 1 || row.isActive === true,
     limitType: normalizeLimitType(row.limitType),
@@ -26,6 +28,7 @@ function rowToKey(row) {
     createdAt: row.createdAt,
     updatedAt: row.updatedAt || null,
     access: keyAccessFromColumns(row.accessRestricted, row.accessAllow),
+    expiresAt: row.expiresAt || null,
   };
 }
 
@@ -62,6 +65,7 @@ export async function createApiKey(name, machineId, options = {}) {
   const apiKey = {
     id: uuidv4(),
     name,
+    note: options.note ? String(options.note).trim() || null : null,
     key: result.key,
     machineId,
     isActive: true,
@@ -74,14 +78,16 @@ export async function createApiKey(name, machineId, options = {}) {
     createdAt: now,
     updatedAt: now,
     access: { restricted: false, allow: [] },
+    expiresAt: options.expiresAt || null,
   };
   const cols = keyAccessToColumns(KEY_ACCESS_UNRESTRICTED);
   db.run(
-    `INSERT INTO apiKeys(id, key, name, machineId, isActive, limitType, tokenLimit, usedTokens, requestLimit, usedRequests, allowedModels, createdAt, updatedAt, accessRestricted, accessAllow) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO apiKeys(id, key, name, note, machineId, isActive, limitType, tokenLimit, usedTokens, requestLimit, usedRequests, allowedModels, expiresAt, createdAt, updatedAt, accessRestricted, accessAllow) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     [
       apiKey.id,
       apiKey.key,
       apiKey.name,
+      apiKey.note,
       apiKey.machineId,
       1,
       apiKey.limitType,
@@ -90,6 +96,7 @@ export async function createApiKey(name, machineId, options = {}) {
       apiKey.requestLimit,
       0,
       allowedModels ? stringifyJson(allowedModels) : null,
+      apiKey.expiresAt,
       apiKey.createdAt,
       apiKey.updatedAt,
       cols.accessRestricted,
@@ -131,9 +138,11 @@ export async function updateApiKey(id, data) {
     const usedTokens = merged.usedTokens != null ? Math.max(0, Number(merged.usedTokens) || 0) : 0;
     const usedRequests = merged.usedRequests != null ? Math.max(0, Number(merged.usedRequests) || 0) : 0;
     const allowedModels = normalizeAllowedModels(merged.allowedModels);
+    const note = typeof merged.note === "string" ? merged.note.trim() : merged.note || null;
+    const expiresAt = merged.expiresAt || null;
     const cols = keyAccessToColumns(merged.access);
     db.run(
-      `UPDATE apiKeys SET key = ?, name = ?, machineId = ?, isActive = ?, limitType = ?, tokenLimit = ?, usedTokens = ?, requestLimit = ?, usedRequests = ?, allowedModels = ?, updatedAt = ?, accessRestricted = ?, accessAllow = ? WHERE id = ?`,
+      `UPDATE apiKeys SET key = ?, name = ?, machineId = ?, isActive = ?, limitType = ?, tokenLimit = ?, usedTokens = ?, requestLimit = ?, usedRequests = ?, allowedModels = ?, note = ?, expiresAt = ?, updatedAt = ?, accessRestricted = ?, accessAllow = ? WHERE id = ?`,
       [
         merged.key,
         merged.name,
@@ -145,6 +154,8 @@ export async function updateApiKey(id, data) {
         requestLimit,
         data.resetUsage ? 0 : usedRequests,
         allowedModels ? stringifyJson(allowedModels) : null,
+        note,
+        expiresAt,
         merged.updatedAt,
         cols.accessRestricted,
         cols.accessAllow,
@@ -159,6 +170,8 @@ export async function updateApiKey(id, data) {
       requestLimit,
       usedRequests: data.resetUsage ? 0 : usedRequests,
       allowedModels,
+      note,
+      expiresAt,
       access: keyAccessFromColumns(cols.accessRestricted, cols.accessAllow),
     };
     delete result.resetUsage;
@@ -175,7 +188,7 @@ export async function deleteApiKey(id) {
 
 export async function validateApiKey(key) {
   const db = await getAdapter();
-  const row = db.get(`SELECT isActive FROM apiKeys WHERE key = ?`, [key]);
-  if (!row) return false;
+  const row = db.get(`SELECT isActive, expiresAt FROM apiKeys WHERE key = ?`, [key]);
+  if (!row || isKeyExpired(row)) return false;
   return row.isActive === 1 || row.isActive === true;
 }

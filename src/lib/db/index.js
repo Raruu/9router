@@ -77,7 +77,7 @@ export {
 
 // Usage
 export {
-  statsEmitter, trackPendingRequest, getActiveRequests,
+  statsEmitter, trackPendingRequest, getActiveRequests, getActiveProviders,
   saveRequestUsage, getUsageHistory, getUsageStats, getChartData,
   appendRequestLog, getRecentLogs, clearUsageHistory,
 } from "./repos/usageRepo.js";
@@ -98,7 +98,7 @@ export async function exportDb() {
     providerConnections: db.all(`SELECT * FROM providerConnections`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, provider: r.provider, authType: r.authType, name: r.name, email: r.email, priority: r.priority, isActive: r.isActive === 1, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     providerNodes: db.all(`SELECT * FROM providerNodes`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, type: r.type, name: r.name, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     proxyPools: db.all(`SELECT * FROM proxyPools`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, isActive: r.isActive === 1, testStatus: r.testStatus, createdAt: r.createdAt, updatedAt: r.updatedAt })),
-    apiKeys: db.all(`SELECT * FROM apiKeys`).map((r) => ({ id: r.id, key: r.key, name: r.name, machineId: r.machineId, isActive: r.isActive === 1, limitType: r.limitType || "none", tokenLimit: r.tokenLimit || 0, usedTokens: r.usedTokens || 0, requestLimit: r.requestLimit || 0, usedRequests: r.usedRequests || 0, allowedModels: r.allowedModels ? parseJson(r.allowedModels, null) : null, createdAt: r.createdAt, updatedAt: r.updatedAt, access: keyAccessFromColumns(r.accessRestricted, r.accessAllow) })),
+    apiKeys: db.all(`SELECT * FROM apiKeys`).map((r) => ({ id: r.id, key: r.key, name: r.name, note: r.note || null, machineId: r.machineId, isActive: r.isActive === 1, limitType: r.limitType || "none", tokenLimit: r.tokenLimit || 0, usedTokens: r.usedTokens || 0, requestLimit: r.requestLimit || 0, usedRequests: r.usedRequests || 0, allowedModels: r.allowedModels ? parseJson(r.allowedModels, null) : null, expiresAt: r.expiresAt || null, createdAt: r.createdAt, updatedAt: r.updatedAt, access: keyAccessFromColumns(r.accessRestricted, r.accessAllow) })),
     combos: db.all(`SELECT * FROM combos`).map((r) => ({ id: r.id, name: r.name, kind: r.kind, models: parseJson(r.models, []), createdAt: r.createdAt, updatedAt: r.updatedAt })),
     thinkingClassifiers: db.all(`SELECT * FROM thinkingClassifiers`).map((r) => ({ ...parseJson(r.data, {}), id: r.id, name: r.name, isActive: r.isActive === 1, createdAt: r.createdAt, updatedAt: r.updatedAt })),
     modelAliases: {},
@@ -174,8 +174,8 @@ export async function importDb(payload) {
       }
       const cols = keyAccessToColumns(access);
       db.run(
-        `INSERT OR REPLACE INTO apiKeys(id, key, name, machineId, isActive, limitType, tokenLimit, usedTokens, requestLimit, usedRequests, allowedModels, createdAt, updatedAt, accessRestricted, accessAllow) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        [k.id, k.key, k.name || null, k.machineId || null, k.isActive === false ? 0 : 1, k.limitType || "none", k.tokenLimit || 0, k.usedTokens || 0, k.requestLimit || 0, k.usedRequests || 0, k.allowedModels ? stringifyJson(k.allowedModels) : null, k.createdAt || new Date().toISOString(), k.updatedAt || new Date().toISOString(), cols.accessRestricted, cols.accessAllow]
+        `INSERT OR REPLACE INTO apiKeys(id, key, name, note, machineId, isActive, limitType, tokenLimit, usedTokens, requestLimit, usedRequests, allowedModels, expiresAt, createdAt, updatedAt, accessRestricted, accessAllow) VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [k.id, k.key, k.name || null, k.note || null, k.machineId || null, k.isActive === false ? 0 : 1, k.limitType || "none", k.tokenLimit || 0, k.usedTokens || 0, k.requestLimit || 0, k.usedRequests || 0, k.allowedModels ? stringifyJson(k.allowedModels) : null, k.expiresAt || null, k.createdAt || new Date().toISOString(), k.updatedAt || new Date().toISOString(), cols.accessRestricted, cols.accessAllow]
       );
     }
     for (const c of payload.combos || []) {

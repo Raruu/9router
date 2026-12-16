@@ -14,8 +14,9 @@ let tempDir;
 const originalDataDir = process.env.DATA_DIR;
 
 function writeLegacyDb(dir) {
-  // The apiKeys DDL as it was before the access columns + a stamped _meta:
-  // migration chain complete (5), backup schema 6 (fork's previous release).
+  // The apiKeys DDL as it was before the access/note/expiresAt columns + a
+  // stamped _meta: migration chain complete (5), backup schema 6 (the
+  // previous release's schema version).
   fs.mkdirSync(path.join(dir, "db"), { recursive: true });
   const db = new DatabaseSync(path.join(dir, "db", "data.sqlite"));
   db.exec(`CREATE TABLE _meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
@@ -54,7 +55,7 @@ describe("apiKeys access columns: upgrade from the previous schema", () => {
     const { db, adapter } = await boot();
 
     const cols = adapter.all(`PRAGMA table_info(apiKeys)`).map((c) => c.name);
-    expect(cols).toEqual(expect.arrayContaining(["accessRestricted", "accessAllow"]));
+    expect(cols).toEqual(expect.arrayContaining(["accessRestricted", "accessAllow", "note"]));
 
     const keys = await db.getApiKeys();
     expect(keys.map((k) => [k.id, k.name, k.isActive, k.access])).toEqual([
@@ -65,8 +66,9 @@ describe("apiKeys access columns: upgrade from the previous schema", () => {
     expect((await db.getApiKeyByKey("sk-legacy-one")).access.restricted).toBe(false);
 
     // The schema bump took the pre-change safety backup.
+    const { SCHEMA_VERSION } = await import("@/lib/db/schema.js");
     const backups = fs.readdirSync(path.join(tempDir, "db", "backups"));
-    expect(backups.some((d) => d.startsWith("schema-6-to-7"))).toBe(true);
+    expect(backups.some((d) => d.startsWith("schema-6-to-8"))).toBe(true);
   });
 
   it("persists access through update, new keys default to unrestricted", async () => {
