@@ -841,7 +841,11 @@ button:disabled,
   background-size: auto, auto, auto, 460px 460px, auto;
 }
 
-/* Poster light: the soft room-light that moves behind the glass. */
+/* Poster light: the soft room-light that moves behind the glass.
+   The -10% inset extends 10% past the stage, so full-viewport shells using
+   .lg-stage must clip with `overflow: clip`, not `overflow: hidden`: a hidden
+   box is still programmatically scrollable, so a scrollIntoView/focus on page
+   content would scroll the shell and shift the sidebar up off-screen. */
 .lg-stage::before,
 .lg-stage::after {
   content: "";
