@@ -6,13 +6,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Card, Badge, Button, Toggle } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
 import { getProviderIconSrcForNode } from "@/shared/utils/providerIcon";
-import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, isCustomEmbeddingProvider } from "@/shared/constants/providers";
+import { MEDIA_PROVIDER_KINDS, AI_PROVIDERS, isCustomEmbeddingProvider, getProviderByAlias } from "@/shared/constants/providers";
 import { listProvidersServingKind, customModelKindsByAlias, customNodeServesKind, CUSTOM_CAPABLE_KINDS } from "@/shared/utils/providerKinds";
 
 // Kinds that support combos (currently disabled for image/tts — temporarily hidden).
 // webSearch/webFetch handled by /web page.
-const COMBO_KINDS = new Set([]);
-const COMBO_BASE_NAMES = { image: "image-combo", tts: "tts-combo" };
+const COMBO_KINDS = new Set(["systemone"]);
+const COMBO_BASE_NAMES = { image: "image-combo", tts: "tts-combo", systemone: "systemone-combo" };
 
 function getEffectiveStatus(conn) {
   const isCooldown = Object.entries(conn).some(
@@ -108,15 +108,16 @@ function ComboList({ combos }) {
               <div className="flex flex-wrap items-center gap-1 sm:shrink-0">
                 {combo.models.slice(0, 6).map((entry, i) => {
                   const pid = typeof entry === "string" ? entry.split("/")[0] : "";
-                  const p = AI_PROVIDERS[pid];
+                  const p = AI_PROVIDERS[pid] || getProviderByAlias(pid);
+                  const iconId = p?.id || pid;
                   return (
                     <div key={`${entry}-${i}`} title={p?.name || entry} className="size-5 rounded flex items-center justify-center" style={{ backgroundColor: `${(p?.color ?? "#888")}15` }}>
                       <ProviderIcon
-                        src={`/providers/${pid}.png`}
-                        alt={p?.name || pid}
+                        src={`/providers/${iconId}.png`}
+                        alt={p?.name || iconId}
                         size={18}
                         className="object-contain rounded max-w-[18px] max-h-[18px]"
-                        fallbackText={p?.textIcon || pid.slice(0, 2).toUpperCase()}
+                        fallbackText={p?.textIcon || iconId.slice(0, 2).toUpperCase()}
                         fallbackColor={p?.color}
                       />
                     </div>
