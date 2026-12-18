@@ -1,3 +1,14 @@
+# v0.6.3-2 (2026-12-18)
+
+## Features
+- **System One**: add **Create Combo** to Media Providers → System One — the new combo opens the media combo editor (System One label, `/v1/systemone` test example, provider aliases resolved for icons and names), and `/v1/systemone` expands a combo name across its members with fallback or round-robin, gating per-key access on the requested combo name before expansion.
+- **Thinking Classifier**: a classifier now selects a single System One model or combo instead of a multi-model fallback list — the picker is single-select and lists System One combos, per-model timeout mode is replaced by one timeout per classifier, and the server expands a combo model across its members (fallback/round-robin), reporting the member that answered as `usedModel`; stored multi-model profiles still route as fallbacks.
+
+## Fixes
+- **Providers**: API-key and custom provider cards rendered two switches (the fork's toggle inside the card link plus upstream's outer toggle) and nested a button inside an anchor — the single switch now sits outside the link at the bottom-right, clear of the OpenAI/Anthropic family badge.
+- **Combos**: the **Select System One Router Model** picker hid System One combos, a selected combo showed "Not configured" with a broken Configure link, and the Smart Router resolver treated a combo name as an unrecognized router model and fell back to plain ordering. The picker now lists System One combos, the card shows a **Combo** badge when any member is ready (or **Not configured** linking to the combo editor), and `resolveSmartChoice` expands a combo router across its members within one shared 8s timeout.
+- **Model picker**: media/System One combos created in Media Providers leaked into every LLM model picker — combos are now filtered by kind (LLM pickers show only LLM/unspecified combos; kind-filtered pickers include that kind's combos only when the caller opts in, as the classifier and Smart Router pickers do).
+
 # v0.6.3-1 (2026-12-15)
 
 Merged upstream v0.6.3 into the fork. This section includes the upstream release notes (v0.6.1–v0.6.3) and the fork-side merge work.
