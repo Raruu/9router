@@ -10,6 +10,16 @@ import {
 } from "@/shared/constants/apiKeyLimits";
 
 const LIMIT_TYPE_OPTIONS = Object.entries(API_KEY_LIMIT_TYPE_LABELS).map(([value, label]) => ({ value, label }));
+import { API_KEY_NAME_MAX_LENGTH, API_KEY_NOTE_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
+
+// ISO timestamp → value accepted by <input type="datetime-local"> (local time).
+const toExpiryInput = (iso) => {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+};
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import {
   TUNNEL_BENEFITS,
@@ -34,6 +44,9 @@ export default function APIPageClient({ machineId }) {
   const [loading, setLoading] = useState(true);
   const [showAddModal, setShowAddModal] = useState(false);
   const [newKeyName, setNewKeyName] = useState("");
+  const [newKeyNote, setNewKeyNote] = useState("");
+  const [newKeyExpiresAt, setNewKeyExpiresAt] = useState("");
+  const [newKeyError, setNewKeyError] = useState("");
   const [newKeyLimitType, setNewKeyLimitType] = useState("none");
   const [newKeyTokenLimit, setNewKeyTokenLimit] = useState("");
   const [newKeyRequestLimit, setNewKeyRequestLimit] = useState("");
@@ -47,6 +60,9 @@ export default function APIPageClient({ machineId }) {
   // Edit Key state
   const [editingKey, setEditingKey] = useState(null);
   const [editKeyName, setEditKeyName] = useState("");
+  const [editKeyNote, setEditKeyNote] = useState("");
+  const [editKeyExpiresAt, setEditKeyExpiresAt] = useState("");
+  const [editKeyError, setEditKeyError] = useState("");
   const [editKeyLimitType, setEditKeyLimitType] = useState("none");
   const [editKeyTokenLimit, setEditKeyTokenLimit] = useState("");
   const [editKeyRequestLimit, setEditKeyRequestLimit] = useState("");
@@ -777,7 +793,27 @@ export default function APIPageClient({ machineId }) {
   };
 
   const handleCreateKey = async () => {
-    if (!newKeyName.trim()) return;
+    const name = newKeyName.trim();
+    if (!name) return;
+    setNewKeyError("");
+    if (name.length > API_KEY_NAME_MAX_LENGTH) {
+      setNewKeyError(`Name must be ${API_KEY_NAME_MAX_LENGTH} characters or fewer`);
+      return;
+    }
+    const note = newKeyNote.trim();
+    if (note.length > API_KEY_NOTE_MAX_LENGTH) {
+      setNewKeyError(`Note must be ${API_KEY_NOTE_MAX_LENGTH} characters or fewer`);
+      return;
+    }
+    let expiresAt = null;
+    if (newKeyExpiresAt) {
+      const date = new Date(newKeyExpiresAt);
+      if (Number.isNaN(date.getTime())) {
+        setNewKeyError("Expiry must be a valid date");
+        return;
+      }
+      expiresAt = date.toISOString();
+    }
 
     try {
       const limitType = normalizeLimitType(newKeyLimitType);
@@ -789,35 +825,45 @@ export default function APIPageClient({ machineId }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: newKeyName.trim(),
+          name,
+          note: note || null,
+          expiresAt,
           limitType,
           tokenLimit,
           requestLimit,
           allowedModels,
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
 
       if (res.ok) {
         setCreatedKeyTitle("API Key Created");
         setCreatedKey(data.key);
         await fetchData();
         setNewKeyName("");
+        setNewKeyNote("");
+        setNewKeyExpiresAt("");
         setNewKeyLimitType("none");
         setNewKeyTokenLimit("");
         setNewKeyRequestLimit("");
         setNewKeyModelMode("all");
         setNewKeyAllowedModels([]);
         setShowAddModal(false);
+      } else {
+        setNewKeyError(data.error || "Failed to create key");
       }
     } catch (error) {
       console.log("Error creating key:", error);
+      setNewKeyError("Failed to create key");
     }
   };
 
   const handleOpenEditModal = (key) => {
     setEditingKey(key);
     setEditKeyName(key.name || "");
+    setEditKeyNote(key.note || "");
+    setEditKeyExpiresAt(toExpiryInput(key.expiresAt));
+    setEditKeyError("");
     setEditKeyLimitType(normalizeLimitType(key.limitType));
     setEditKeyTokenLimit(key.tokenLimit ? String(key.tokenLimit) : "");
     setEditKeyRequestLimit(key.requestLimit ? String(key.requestLimit) : "");
@@ -830,6 +876,26 @@ export default function APIPageClient({ machineId }) {
 
   const handleUpdateKey = async () => {
     if (!editingKey) return;
+    setEditKeyError("");
+    const name = editKeyName.trim() || editingKey.name;
+    if (name.length > API_KEY_NAME_MAX_LENGTH) {
+      setEditKeyError(`Name must be ${API_KEY_NAME_MAX_LENGTH} characters or fewer`);
+      return;
+    }
+    const note = editKeyNote.trim();
+    if (note.length > API_KEY_NOTE_MAX_LENGTH) {
+      setEditKeyError(`Note must be ${API_KEY_NOTE_MAX_LENGTH} characters or fewer`);
+      return;
+    }
+    let expiresAt = null;
+    if (editKeyExpiresAt) {
+      const date = new Date(editKeyExpiresAt);
+      if (Number.isNaN(date.getTime())) {
+        setEditKeyError("Expiry must be a valid date");
+        return;
+      }
+      expiresAt = date.toISOString();
+    }
     setSavingEdit(true);
     try {
       const limitType = normalizeLimitType(editKeyLimitType);
@@ -841,19 +907,25 @@ export default function APIPageClient({ machineId }) {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          name: editKeyName.trim() || editingKey.name,
+          name,
+          note: note || null,
+          expiresAt,
           limitType,
           tokenLimit,
           requestLimit,
           allowedModels,
         }),
       });
+      const data = await res.json().catch(() => ({}));
       if (res.ok) {
         await fetchData();
         setEditingKey(null);
+      } else {
+        setEditKeyError(data.error || "Failed to update key");
       }
     } catch (error) {
       console.log("Error updating key:", error);
+      setEditKeyError("Failed to update key");
     } finally {
       setSavingEdit(false);
     }
@@ -1354,7 +1426,16 @@ export default function APIPageClient({ machineId }) {
                     </div>
 
                     <span>Created {new Date(key.createdAt).toLocaleDateString()}</span>
+                    {key.expiresAt && (
+                      <span className={new Date(key.expiresAt).getTime() <= Date.now() ? "text-red-500 font-medium" : ""}>
+                        {new Date(key.expiresAt).getTime() <= Date.now() ? "Expired" : "Expires"}{" "}
+                        {new Date(key.expiresAt).toLocaleString()}
+                      </span>
+                    )}
                   </div>
+                  {key.note && (
+                    <p className="mt-1 truncate text-xs text-text-muted" title={key.note}>{key.note}</p>
+                  )}
 
                   {(limitFlags(key).tokens || limitFlags(key).requests) && (
                     <div className="flex flex-col gap-1 w-full max-w-xs mt-1.5">
@@ -1433,6 +1514,9 @@ export default function APIPageClient({ machineId }) {
         onClose={() => {
           setShowAddModal(false);
           setNewKeyName("");
+          setNewKeyNote("");
+          setNewKeyExpiresAt("");
+          setNewKeyError("");
           setNewKeyTokenLimit("");
           setNewKeyModelMode("all");
           setNewKeyAllowedModels([]);
@@ -1445,6 +1529,23 @@ export default function APIPageClient({ machineId }) {
             onChange={(e) => setNewKeyName(e.target.value)}
             placeholder="e.g. Production Key, Alice, Dev Agent"
           />
+
+          <Input
+            label="Note"
+            value={newKeyNote}
+            onChange={(e) => setNewKeyNote(e.target.value)}
+            placeholder="Optional description"
+          />
+
+          <Input
+            label="Expires At"
+            type="datetime-local"
+            value={newKeyExpiresAt}
+            onChange={(e) => setNewKeyExpiresAt(e.target.value)}
+            hint="Leave empty for a key that never expires."
+          />
+
+          {newKeyError && <p role="alert" className="text-sm text-red-500">{newKeyError}</p>}
 
           <Select
             label="Usage Limit"
@@ -1635,6 +1736,23 @@ export default function APIPageClient({ machineId }) {
             onChange={(e) => setEditKeyName(e.target.value)}
             placeholder="Key Name"
           />
+
+          <Input
+            label="Note"
+            value={editKeyNote}
+            onChange={(e) => setEditKeyNote(e.target.value)}
+            placeholder="Optional description"
+          />
+
+          <Input
+            label="Expires At"
+            type="datetime-local"
+            value={editKeyExpiresAt}
+            onChange={(e) => setEditKeyExpiresAt(e.target.value)}
+            hint="Leave empty for a key that never expires."
+          />
+
+          {editKeyError && <p role="alert" className="text-sm text-red-500">{editKeyError}</p>}
 
           <div className="flex items-center gap-2 p-3 rounded-xl bg-surface-2/60 border border-border">
             <div className="text-xs text-text-muted">

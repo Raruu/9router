@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { memo, useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import { FREE_PROVIDERS, AI_PROVIDERS } from "@/shared/constants/providers";
 
@@ -12,15 +12,171 @@ function isLLMProvider(id) {
 }
 import Badge from "./Badge";
 import Card from "./Card";
-import OverviewCards from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
-import UsageTable, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
+import { Skeleton } from "./Loading";
+import OverviewCardsBase from "@/app/(dashboard)/dashboard/usage/components/OverviewCards";
+import UsageTableBase, { fmt, fmtTime } from "@/app/(dashboard)/dashboard/usage/components/UsageTable";
+import { buildUsageGroups } from "@/shared/utils/usageGrouping";
 import dynamic from "next/dynamic";
+const TOPOLOGY_SKELETON_NODES = [
+  { left: "24%", top: "24%" },
+  { left: "76%", top: "24%" },
+  { left: "24%", top: "76%" },
+  { left: "76%", top: "76%" },
+];
+
+function TopologySkeleton() {
+  return (
+    <div className="relative h-[320px] w-full min-w-0 overflow-hidden rounded-[14px] lg-surface lg-pane-flow sm:h-[480px]">
+      <Skeleton className="absolute left-1/2 top-1/2 h-14 w-32 -translate-x-1/2 -translate-y-1/2 rounded-[16px]" />
+      {TOPOLOGY_SKELETON_NODES.map((pos, i) => (
+        <Skeleton
+          key={i}
+          className="absolute h-11 w-24 -translate-x-1/2 -translate-y-1/2 rounded-[14px] sm:w-28"
+          style={{ left: pos.left, top: pos.top }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function ChartBarsSkeleton({ height = "h-[180px]", bars = 8 }) {
+  const heights = [45, 72, 55, 88, 62, 78, 50, 68];
+  return (
+    <div className={`flex w-full items-end gap-2 px-2 pb-3 ${height}`}>
+      {Array.from({ length: bars }, (_, i) => (
+        <Skeleton
+          key={i}
+          className="flex-1 rounded-[6px]"
+          style={{ height: `${heights[i % heights.length]}%` }}
+        />
+      ))}
+    </div>
+  );
+}
+
+function UsageChartSkeleton() {
+  return (
+    <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
+      <Skeleton className="h-9 w-48 rounded-full" />
+      <ChartBarsSkeleton height="h-[220px]" bars={12} />
+    </Card>
+  );
+}
+
+function BreakdownChartSkeleton() {
+  return (
+    <Card className="flex min-w-0 flex-col gap-3 p-3 sm:p-4">
+      <div className="flex items-center justify-between gap-2">
+        <Skeleton className="h-4 w-24" />
+        <Skeleton className="h-7 w-24 rounded-full" />
+      </div>
+      <ChartBarsSkeleton height="h-[180px]" bars={7} />
+    </Card>
+  );
+}
+
+function OverviewCardsSkeleton() {
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-5 sm:gap-4">
+      {Array.from({ length: 5 }, (_, i) => (
+        <Card key={i} className="flex min-w-0 flex-col items-center gap-2 px-3 py-4 text-center sm:px-4">
+          <Skeleton className="h-3 w-24" />
+          <Skeleton className="h-6 w-20" />
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function RecentRequestsSkeleton() {
+  return (
+    <Card className="flex min-w-0 flex-col overflow-hidden" padding="sm" style={{ height: 480 }}>
+      <div className="shrink-0 border-b border-border px-1 py-2">
+        <Skeleton className="h-3 w-28" />
+      </div>
+      <div className="flex flex-1 flex-col gap-3 p-2">
+        {Array.from({ length: 7 }, (_, i) => (
+          <div key={i} className="flex items-center gap-2">
+            <Skeleton className="size-2 rounded-full" />
+            <Skeleton className="h-3 flex-1" />
+            <Skeleton className="h-3 w-14" />
+            <Skeleton className="h-3 w-10" />
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+function UsageTableSkeleton() {
+  return (
+    <Card className="overflow-hidden">
+      <div className="border-b border-border-subtle px-4 py-3">
+        <Skeleton className="h-4 w-44" />
+      </div>
+      <div className="px-4 py-3">
+        {Array.from({ length: 6 }, (_, i) => (
+          <div key={i} className="flex items-center gap-3 border-b border-border-subtle py-1.5 last:border-0">
+            <Skeleton className="size-6 rounded-full" />
+            <Skeleton className="h-3 flex-1" />
+            <Skeleton className="h-3 w-20" />
+            <Skeleton className="h-3 w-14" />
+            <Skeleton className="h-3 w-16" />
+          </div>
+        ))}
+      </div>
+    </Card>
+  );
+}
+
+export function UsageStatsSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-6">
+      <OverviewCardsSkeleton />
+      <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+        <TopologySkeleton />
+        <RecentRequestsSkeleton />
+      </div>
+      <UsageChartSkeleton />
+      <div className="grid min-w-0 grid-cols-1 gap-2 lg:grid-cols-2">
+        <BreakdownChartSkeleton />
+        <BreakdownChartSkeleton />
+      </div>
+      <UsageTableSkeleton />
+    </div>
+  );
+}
+
+export function UsagePageSkeleton() {
+  return (
+    <div className="flex min-w-0 flex-col gap-6 px-1 sm:px-0">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+        <Skeleton className="h-9 w-40 rounded-full" />
+        <Skeleton className="h-9 w-56 rounded-full" />
+      </div>
+      <UsageStatsSkeleton />
+    </div>
+  );
+}
+
 // Lazy-load: keeps @xyflow/react and recharts out of the initial bundle
-const ProviderTopology = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderTopology"), { ssr: false });
+// Lazy-load: keeps @xyflow/react and recharts out of the initial bundle
+const ProviderTopology = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/ProviderTopology"), {
+  ssr: false,
+  loading: () => <TopologySkeleton />,
+});
 // Lazy-load: keeps recharts out of the initial bundle (matches upstream's
 // dynamic charts). The Breakdown tab's ProviderBarChart/TopModelsChart render
 // inside UsageChart, so only that component needs the dynamic wrapper here.
-const UsageChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/UsageChart"), { ssr: false });
+const UsageChart = dynamic(() => import("@/app/(dashboard)/dashboard/usage/components/UsageChart"), {
+  ssr: false,
+  loading: () => <UsageChartSkeleton />,
+});
+
+const OverviewCards = memo(OverviewCardsBase);
+const UsageTable = memo(UsageTableBase);
+const MemoProviderTopology = memo(ProviderTopology);
+const MemoUsageChart = memo(UsageChart);
 
 function timeAgo(timestamp) {
   const diff = Math.floor((Date.now() - new Date(timestamp)) / 1000);
@@ -30,15 +186,32 @@ function timeAgo(timestamp) {
   return `${Math.floor(diff / 86400)}d ago`;
 }
 
+// Shared one-second clock for all relative timestamps.
+const clockSubscribers = new Set();
+let clockTimer = null;
+
+function subscribeClock(callback) {
+  clockSubscribers.add(callback);
+  if (!clockTimer) {
+    clockTimer = setInterval(() => {
+      clockSubscribers.forEach((fn) => fn());
+    }, 1000);
+  }
+  return () => {
+    clockSubscribers.delete(callback);
+    if (clockSubscribers.size === 0 && clockTimer) {
+      clearInterval(clockTimer);
+      clockTimer = null;
+    }
+  };
+}
+
 // Auto-update time display every second without re-rendering parent
 function TimeAgo({ timestamp }) {
   const [, setTick] = useState(0);
-  
-  useEffect(() => {
-    const timer = setInterval(() => setTick(t => t + 1), 1000);
-    return () => clearInterval(timer);
-  }, []);
-  
+
+  useEffect(() => subscribeClock(() => setTick(t => t + 1)), []);
+
   return <>{timeAgo(timestamp)}</>;
 }
 
@@ -67,7 +240,7 @@ function RecentRequests({ requests = [] }) {
               {requests.map((r, i) => {
                 const ok = !r.status || r.status === "ok" || r.status === "success";
                 return (
-                  <tr key={i} className="hover:bg-bg-subtle transition-colors">
+                  <tr key={i} className="hover:bg-surface-2 transition-colors">
                     <td className="py-1.5">
                       <span className={`block w-1.5 h-1.5 rounded-full ${ok ? "bg-success" : "bg-error"}`} />
                     </td>
@@ -89,137 +262,11 @@ function RecentRequests({ requests = [] }) {
   );
 }
 
-function sortData(dataMap, pendingMap = {}, sortBy, sortOrder) {
-  const isLatencyField = ["avgTtft", "maxTtft", "minTtft", "avgTotal", "maxTotal", "minTotal"].includes(sortBy);
-  return Object.entries(dataMap || {})
-    .map(([key, data]) => {
-      const totalTokens = (data.promptTokens || 0) + (data.completionTokens || 0);
-      const totalCost = data.cost || 0;
-      // Cost components are computed server-side at their own rates; see
-      // calculateCostBreakdown in open-sse/providers/pricing.js.
-      return {
-        ...data,
-        key,
-        totalTokens,
-        totalCost,
-        inputCost: data.inputCost || 0,
-        cachedCost: data.cachedCost || 0,
-        cacheWriteCost: data.cacheWriteCost || 0,
-        outputCost: data.outputCost || 0,
-        pending: pendingMap[key] || 0,
-      };
-    })
-    .sort((a, b) => {
-      let valA = isLatencyField ? (a.latency || {})[sortBy] : a[sortBy];
-      let valB = isLatencyField ? (b.latency || {})[sortBy] : b[sortBy];
-      if (typeof valA === "string") valA = valA.toLowerCase();
-      if (typeof valB === "string") valB = valB.toLowerCase();
-      // ponytail: models with no latency data stay pinned at the bottom in both directions
-      const aHasLatency = isLatencyField && (a.latency || {}).count > 0;
-      const bHasLatency = isLatencyField && (b.latency || {}).count > 0;
-      if (!aHasLatency && bHasLatency) return 1;
-      if (aHasLatency && !bHasLatency) return -1;
-      if (valA < valB) return sortOrder === "asc" ? -1 : 1;
-      if (valA > valB) return sortOrder === "asc" ? 1 : -1;
-      return 0;
-    });
-}
-
-function getGroupKey(item, keyField) {
-  switch (keyField) {
-    case "rawModel": return item.rawModel || "Unknown Model";
-    case "accountName": return item.accountName || `Account ${item.connectionId?.slice(0, 8)}...` || "Unknown Account";
-    case "keyName": return item.apiKeyMasked ? `${item.keyName} (${item.apiKeyMasked})` : item.keyName || "Unknown Key";
-    case "endpoint": return item.endpoint || "Unknown Endpoint";
-    default: return item[keyField] || "Unknown";
-  }
-}
-
-function groupDataByKey(data, keyField) {
-  if (!Array.isArray(data)) return [];
-  const groups = {};
-  data.forEach((item) => {
-    const gk = getGroupKey(item, keyField);
-    if (!groups[gk]) {
-      groups[gk] = {
-        groupKey: gk,
-        summary: { requests: 0, promptTokens: 0, completionTokens: 0, cachedTokens: 0, totalTokens: 0, cost: 0, inputCost: 0, cachedCost: 0, cacheWriteCost: 0, outputCost: 0, lastUsed: null, pending: 0 },
-        items: [],
-      };
-    }
-    const s = groups[gk].summary;
-    s.requests += item.requests || 0;
-    s.promptTokens += item.promptTokens || 0;
-    s.completionTokens += item.completionTokens || 0;
-    s.cachedTokens += item.cachedTokens || 0;
-    s.totalTokens += item.totalTokens || 0;
-    s.cost += item.cost || 0;
-    s.inputCost += item.inputCost || 0;
-    s.cachedCost += item.cachedCost || 0;
-    s.cacheWriteCost += item.cacheWriteCost || 0;
-    s.outputCost += item.outputCost || 0;
-    s.pending += item.pending || 0;
-    if (item.lastUsed && (!s.lastUsed || new Date(item.lastUsed) > new Date(s.lastUsed))) {
-      s.lastUsed = item.lastUsed;
-    }
-    // Aggregate latency stats for summary
-    const lat = item.latency || {};
-    if (lat.count) {
-      s.latencySumTtft = (s.latencySumTtft || 0) + (lat.avgTtft || 0) * (item.requests || 1);
-      s.latencySumTotal = (s.latencySumTotal || 0) + (lat.avgTotal || 0) * (item.requests || 1);
-      s.latencyMaxTtft = Math.max(s.latencyMaxTtft || 0, lat.maxTtft || 0);
-      s.latencyMinTtft = s.latencyMinTtft === undefined ? lat.minTtft : Math.min(s.latencyMinTtft, lat.minTtft || Infinity);
-      s.latencyMaxTotal = Math.max(s.latencyMaxTotal || 0, lat.maxTotal || 0);
-      s.latencyMinTotal = s.latencyMinTotal === undefined ? lat.minTotal : Math.min(s.latencyMinTotal, lat.minTotal || Infinity);
-      // Track all latency values for percentile computation
-      if (lat.p50Ttft !== undefined) {
-        (s.latencyP50TtftValues ||= []).push(lat.p50Ttft);
-      }
-      if (lat.p95Ttft !== undefined) {
-        (s.latencyP95TtftValues ||= []).push(lat.p95Ttft);
-      }
-      if (lat.p50Total !== undefined) {
-        (s.latencyP50TotalValues ||= []).push(lat.p50Total);
-      }
-      if (lat.p95Total !== undefined) {
-        (s.latencyP95TotalValues ||= []).push(lat.p95Total);
-      }
-      s.latencyCount = (s.latencyCount || 0) + (item.requests || 1);
-    }
-    groups[gk].items.push(item);
-  });
-
-  // Compute latency avg for summaries
-  Object.values(groups).forEach((g) => {
-    const s = g.summary;
-    if (s.latencyCount) {
-      const p50TtftVals = (s.latencyP50TtftValues || []).filter((v) => v > 0);
-      const p95TtftVals = (s.latencyP95TtftValues || []).filter((v) => v > 0);
-      const p50TotalVals = (s.latencyP50TotalValues || []).filter((v) => v > 0);
-      const p95TotalVals = (s.latencyP95TotalValues || []).filter((v) => v > 0);
-      s.latency = {
-        avgTtft: Math.round(s.latencySumTtft / s.latencyCount),
-        maxTtft: s.latencyMaxTtft || 0,
-        minTtft: s.latencyMinTtft || 0,
-        p50Ttft: p50TtftVals.length ? Math.round(p50TtftVals.reduce((a, b) => a + b, 0) / p50TtftVals.length) : 0,
-        p95Ttft: p95TtftVals.length ? Math.round(p95TtftVals.reduce((a, b) => a + b, 0) / p95TtftVals.length) : 0,
-        avgTotal: Math.round(s.latencySumTotal / s.latencyCount),
-        maxTotal: s.latencyMaxTotal || 0,
-        minTotal: s.latencyMinTotal || 0,
-        p50Total: p50TotalVals.length ? Math.round(p50TotalVals.reduce((a, b) => a + b, 0) / p50TotalVals.length) : 0,
-        p95Total: p95TotalVals.length ? Math.round(p95TotalVals.reduce((a, b) => a + b, 0) / p95TotalVals.length) : 0,
-        count: s.latencyCount,
-      };
-    }
-  });
-  return Object.values(groups);
-}
-
 const MODEL_COLUMNS = [
   { field: "rawModel", label: "Model" },
   { field: "provider", label: "Provider" },
   { field: "requests", label: "Requests", align: "right" },
-  { field: "lastUsed", label: "Last Used", align: "right" },
+  { field: "lastUsed", label: "Last", align: "right" },
 ];
 
 const ACCOUNT_COLUMNS = [
@@ -227,7 +274,7 @@ const ACCOUNT_COLUMNS = [
   { field: "provider", label: "Provider" },
   { field: "accountName", label: "Account" },
   { field: "requests", label: "Requests", align: "right" },
-  { field: "lastUsed", label: "Last Used", align: "right" },
+  { field: "lastUsed", label: "Last", align: "right" },
 ];
 
 const API_KEY_COLUMNS = [
@@ -235,7 +282,7 @@ const API_KEY_COLUMNS = [
   { field: "rawModel", label: "Model" },
   { field: "provider", label: "Provider" },
   { field: "requests", label: "Requests", align: "right" },
-  { field: "lastUsed", label: "Last Used", align: "right" },
+  { field: "lastUsed", label: "Last", align: "right" },
 ];
 
 const ENDPOINT_COLUMNS = [
@@ -243,8 +290,10 @@ const ENDPOINT_COLUMNS = [
   { field: "rawModel", label: "Model" },
   { field: "provider", label: "Provider" },
   { field: "requests", label: "Requests", align: "right" },
-  { field: "lastUsed", label: "Last Used", align: "right" },
+  { field: "lastUsed", label: "Last", align: "right" },
 ];
+
+const MIN_ACTIVITY_FLASH_MS = 120;
 
 const TABLE_OPTIONS = [
   { value: "model", label: "Usage by Model" },
@@ -273,6 +322,9 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
   const [sortOrder, setSortOrder] = useState(() => searchParams.get("sortOrder") || "asc");
 
   const [stats, setStats] = useState(null);
+  // Active provider ids from the server's activity events, kept apart from the
+  // stats snapshot so topology edges light up without waiting for a full recalc.
+  const [activeProviders, setActiveProviders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [fetching, setFetching] = useState(false);
   const [tableView, setTableView] = useState("model");
@@ -410,27 +462,75 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     if (!live) return undefined;
 
     let es = null;
+    let timer;
+    let frameId = 0;
+    let queued = null;
+    const visibleUntil = new Map();
 
     const close = () => {
+      clearTimeout(timer);
+      if (frameId) {
+        cancelAnimationFrame(frameId);
+        frameId = 0;
+      }
+      queued = null;
+      visibleUntil.clear();
+      setActiveProviders([]);
       if (es) {
         es.close();
         es = null;
       }
     };
 
+    const applyStats = () => {
+      frameId = 0;
+      const data = queued;
+      queued = null;
+      if (!data) return;
+      // The SSE snapshot is newer than an in-flight initial/period REST fetch.
+      statsFetchAbortRef.current?.abort();
+      setStats(data);
+      hasLoadedStats.current = true;
+      setLoading(false);
+      setFetching(false);
+    };
+
+    // Let a start and stop delivered in the same paint produce one short flash.
+    const showActivity = (active) => {
+      clearTimeout(timer);
+      const now = performance.now();
+      let next = Infinity;
+      for (const id of active) {
+        if (!visibleUntil.has(id)) visibleUntil.set(id, now + MIN_ACTIVITY_FLASH_MS);
+      }
+      for (const [id, until] of visibleUntil) {
+        if (active.has(id)) continue;
+        if (until <= now) visibleUntil.delete(id);
+        else next = Math.min(next, until);
+      }
+      setActiveProviders([...visibleUntil.keys()]);
+      if (next < Infinity) timer = setTimeout(() => showActivity(active), next - now);
+    };
+
     const open = () => {
       if (es) return;
       es = new EventSource(`/api/usage/stream?period=${encodeURIComponent(period)}`);
 
+      es.addEventListener("activity", (event) => {
+        try {
+          const providers = JSON.parse(event.data);
+          if (Array.isArray(providers) && providers.every((id) => typeof id === "string")) {
+            showActivity(new Set(providers));
+          }
+        } catch (err) {
+          console.error("[SSE CLIENT] Invalid activity:", err);
+        }
+      });
+
       es.onmessage = (e) => {
         try {
-          const data = JSON.parse(e.data);
-          // The SSE snapshot is newer than an in-flight initial/period REST fetch.
-          statsFetchAbortRef.current?.abort();
-          setStats(data);
-          hasLoadedStats.current = true;
-          setLoading(false);
-          setFetching(false);
+          queued = JSON.parse(e.data);
+          if (!frameId) frameId = requestAnimationFrame(applyStats);
         } catch (err) {
           console.error("[SSE CLIENT] parse error:", err);
         }
@@ -439,6 +539,14 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       es.onerror = () => {
         setLoading(false);
         setFetching(false);
+        clearTimeout(timer);
+        if (frameId) {
+          cancelAnimationFrame(frameId);
+          frameId = 0;
+        }
+        queued = null;
+        visibleUntil.clear();
+        setActiveProviders([]);
       };
     };
 
@@ -488,41 +596,34 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     switch (tableView) {
       case "model": {
         const pendingMap = stats.pending?.byModel || {};
-        const lats = stats.latencyByModel || {};
-        const allData = Object.entries(stats.byModel || {})
-          .map(([key, data]) => {
-            const lat = lats[key] || {};
-            return { ...data, key, latency: lat };
-          });
-        const sorted = sortData(allData, pendingMap, sortBy, sortOrder);
-        const grouped = groupDataByKey(sorted, "rawModel");
         return {
           columns: MODEL_COLUMNS,
-          groupedData: grouped,
+          groupedData: buildUsageGroups(stats.byModel, pendingMap, sortBy, sortOrder, "rawModel", stats.latencyByModel),
           storageKey: "usage-stats:expanded-models",
           emptyMessage: "No usage recorded yet.",
           renderSummaryCells: (group) => (
             <>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-right">{fmt(group.summary.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-right">{fmt(group.summary.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
             </>
           ),
           renderDetailCells: (item) => (
             <>
-              <td className={`px-6 py-3 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.rawModel}</td>
-              <td className="px-6 py-3"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
-              <td className="px-6 py-3 text-right">{fmt(item.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
+              <td title={item.rawModel} className={`px-3 py-2.5 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.rawModel}</td>
+              <td className="px-3 py-2.5"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
+              <td className="px-3 py-2.5 text-right">{fmt(item.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
             </>
           ),
         };
       }
       case "account": {
         const pendingMap = {};
-        if (stats?.pending?.byAccount) {
+        const accountPending = stats.pending?.byAccount;
+        if (accountPending) {
           Object.entries(stats.byAccount || {}).forEach(([accountKey, data]) => {
-            const connPending = stats.pending.byAccount[data.connectionId];
+            const connPending = accountPending[data.connectionId];
             if (connPending) {
               const modelKey = data.provider ? `${data.rawModel} (${data.provider})` : data.rawModel;
               pendingMap[accountKey] = connPending[modelKey] || 0;
@@ -531,24 +632,24 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
         }
         return {
           columns: ACCOUNT_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byAccount, pendingMap, sortBy, sortOrder), "accountName"),
+          groupedData: buildUsageGroups(stats.byAccount, pendingMap, sortBy, sortOrder, "accountName"),
           storageKey: "usage-stats:expanded-accounts",
           emptyMessage: "No account-specific usage recorded yet.",
           renderSummaryCells: (group) => (
             <>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-right">{fmt(group.summary.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-right">{fmt(group.summary.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
             </>
           ),
           renderDetailCells: (item) => (
             <>
-              <td className={`px-6 py-3 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.accountName || `Account ${item.connectionId?.slice(0, 8)}...`}</td>
-              <td className={`px-6 py-3 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.rawModel}</td>
-              <td className="px-6 py-3"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
-              <td className="px-6 py-3 text-right">{fmt(item.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
+              <td title={item.accountName || `Account ${item.connectionId?.slice(0, 8)}...`} className={`px-3 py-2.5 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.accountName || `Account ${item.connectionId?.slice(0, 8)}...`}</td>
+              <td title={item.rawModel} className={`px-3 py-2.5 font-medium transition-colors ${item.pending > 0 ? "text-primary" : ""}`}>{item.rawModel}</td>
+              <td className="px-3 py-2.5"><Badge variant={item.pending > 0 ? "primary" : "neutral"} size="sm">{item.provider}</Badge></td>
+              <td className="px-3 py-2.5 text-right">{fmt(item.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
             </>
           ),
         };
@@ -556,24 +657,24 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       case "apiKey": {
         return {
           columns: API_KEY_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byApiKey, {}, sortBy, sortOrder), "keyName"),
+          groupedData: buildUsageGroups(stats.byApiKey, {}, sortBy, sortOrder, "keyName"),
           storageKey: "usage-stats:expanded-apikeys",
           emptyMessage: "No API key usage recorded yet.",
           renderSummaryCells: (group) => (
             <>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-right">{fmt(group.summary.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-right">{fmt(group.summary.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
             </>
           ),
           renderDetailCells: (item) => (
             <>
-              <td className="px-6 py-3 font-medium font-mono text-xs">{item.apiKeyMasked || item.keyName}</td>
-              <td className="px-6 py-3">{item.rawModel}</td>
-              <td className="px-6 py-3"><Badge variant="neutral" size="sm">{item.provider}</Badge></td>
-              <td className="px-6 py-3 text-right">{fmt(item.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
+              <td title={item.apiKeyMasked || item.keyName} className="px-3 py-2.5 font-medium font-mono text-xs">{item.apiKeyMasked || item.keyName}</td>
+              <td title={item.rawModel} className="px-3 py-2.5">{item.rawModel}</td>
+              <td className="px-3 py-2.5"><Badge variant="neutral" size="sm">{item.provider}</Badge></td>
+              <td className="px-3 py-2.5 text-right">{fmt(item.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
             </>
           ),
         };
@@ -582,24 +683,24 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       default: {
         return {
           columns: ENDPOINT_COLUMNS,
-          groupedData: groupDataByKey(sortData(stats.byEndpoint, {}, sortBy, sortOrder), "endpoint"),
+          groupedData: buildUsageGroups(stats.byEndpoint, {}, sortBy, sortOrder, "endpoint"),
           storageKey: "usage-stats:expanded-endpoints",
           emptyMessage: "No endpoint usage recorded yet.",
           renderSummaryCells: (group) => (
             <>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-text-muted">—</td>
-              <td className="px-6 py-3 text-right">{fmt(group.summary.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-text-muted">—</td>
+              <td className="px-3 py-2.5 text-right">{fmt(group.summary.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(group.summary.lastUsed)}</td>
             </>
           ),
           renderDetailCells: (item) => (
             <>
-              <td className="px-6 py-3 font-medium font-mono text-sm">{item.endpoint}</td>
-              <td className="px-6 py-3">{item.rawModel}</td>
-              <td className="px-6 py-3"><Badge variant="neutral" size="sm">{item.provider}</Badge></td>
-              <td className="px-6 py-3 text-right">{fmt(item.requests)}</td>
-              <td className="px-6 py-3 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
+              <td title={item.endpoint} className="px-3 py-2.5 font-medium font-mono text-sm">{item.endpoint}</td>
+              <td title={item.rawModel} className="px-3 py-2.5">{item.rawModel}</td>
+              <td className="px-3 py-2.5"><Badge variant="neutral" size="sm">{item.provider}</Badge></td>
+              <td className="px-3 py-2.5 text-right">{fmt(item.requests)}</td>
+              <td className="px-3 py-2.5 text-right text-text-muted whitespace-nowrap">{fmtTime(item.lastUsed)}</td>
             </>
           ),
         };
@@ -607,7 +708,29 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
     }
   }, [stats, tableView, sortBy, sortOrder]);
 
-  if (!stats && !loading) return <div className="text-text-muted">Failed to load usage statistics.</div>;
+  const livePanel = (
+    <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
+      <MemoProviderTopology
+        providers={providers}
+        activeProviders={activeProviders}
+        errorProvider={stats?.errorProvider ?? ""}
+      />
+      <RecentRequests requests={stats?.recentRequests ?? []} />
+    </div>
+  );
+
+  if (loading && !stats) {
+    return <UsageStatsSkeleton />;
+  }
+
+  if (!stats && !loading) {
+    return (
+      <div className="flex min-w-0 flex-col gap-6">
+        <div className="text-text-muted">Failed to load usage statistics.</div>
+        {livePanel}
+      </div>
+    );
+  }
 
   const spinner = (
     <div className="flex items-center justify-center py-12 text-text-muted">
@@ -620,13 +743,13 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       {/* Period selector (hidden when controlled by parent) */}
       {!hidePeriodSelector && (
         <div className="flex w-full items-center gap-2 sm:w-auto sm:self-end">
-          <div className="grid flex-1 grid-cols-6 items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1 sm:flex sm:flex-none">
+          <div className="grid flex-1 grid-cols-6 items-center gap-1 rounded-full lg-inset p-1 sm:flex sm:flex-none">
             {PERIODS.map((p) => (
               <button
                 key={p.value}
                 onClick={() => setPeriod(p.value)}
                 disabled={fetching}
-                className={`rounded-md px-3 py-1 text-sm font-medium transition-colors ${period === p.value ? "bg-primary text-white shadow-sm" : "text-text-muted hover:bg-bg-hover hover:text-text"}`}
+                className={`rounded-full px-3 py-1 text-sm font-medium transition-colors ${period === p.value ? "bg-[#e56a4a] text-white shadow-sm" : "text-text-muted hover:bg-surface-2 hover:text-text-main"}`}
               >
                 {p.label}
               </button>
@@ -642,23 +765,13 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
       {loading ? spinner : <OverviewCards stats={stats} />}
 
       {/* Provider topology + Recent Requests */}
-      {loading ? spinner : (
-        <div className="grid min-w-0 grid-cols-1 items-stretch gap-2 lg:grid-cols-[minmax(0,2fr)_minmax(280px,1fr)]">
-          <ProviderTopology
-            providers={providers}
-            activeRequests={stats.activeRequests || []}
-            lastProvider={stats.recentRequests?.[0]?.provider || ""}
-            errorProvider={stats.errorProvider || ""}
-          />
-          <RecentRequests requests={stats.recentRequests || []} />
-        </div>
-      )}
+      {loading && !providers.length ? spinner : livePanel}
 
       {/* Token / Cost / Latency / Breakdown chart - sync period. refreshKey is an
           identity trigger, not a count: both operands only ever grow, so summing
           them is safe. */}
       {loading ? spinner : (
-        <UsageChart
+        <MemoUsageChart
           period={period}
           tableView={tableView}
           stats={stats}
@@ -676,29 +789,28 @@ export default function UsageStats({ period: periodProp, setPeriod: setPeriodPro
           <select
             value={tableView}
             onChange={(e) => setTableView(e.target.value)}
-            className="w-full rounded-lg border border-border bg-surface px-3 py-1.5 text-sm font-medium text-text-main focus:outline-none focus:ring-2 focus:ring-primary/50 sm:w-auto"
-            style={{ colorScheme: 'auto' }}
+            className="h-9 w-full cursor-pointer rounded-full px-3 text-sm font-medium text-text-main lg-inset outline-none transition-colors hover:bg-black/5 focus:ring-2 focus:ring-primary/30 dark:hover:bg-white/10 sm:w-auto"
           >
             {TABLE_OPTIONS.map((opt) => (
               <option key={opt.value} value={opt.value}>{opt.label}</option>
             ))}
           </select>
-          <div className="grid grid-cols-3 items-center gap-1 rounded-lg border border-border bg-bg-subtle p-1 sm:flex">
+          <div className="grid grid-cols-3 items-center gap-1 rounded-full lg-inset p-1 sm:flex">
             <button
               onClick={() => switchViewMode("costs")}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "costs" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+              className={`px-3 py-1 rounded-full text-sm font-medium transition-colors ${viewMode === "costs" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
             >
               Costs
             </button>
             <button
               onClick={() => switchViewMode("tokens")}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "tokens" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+              className={`px-3 py-1 rounded-full text-sm font-medium transition-colors ${viewMode === "tokens" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
             >
               Tokens
             </button>
             <button
               onClick={() => switchViewMode("latency")}
-              className={`px-3 py-1 rounded-md text-sm font-medium transition-colors ${viewMode === "latency" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text hover:bg-bg-hover"}`}
+              className={`px-3 py-1 rounded-full text-sm font-medium transition-colors ${viewMode === "latency" ? "bg-primary text-white shadow-sm" : "text-text-muted hover:text-text-main hover:bg-surface-2"}`}
             >
               Latency
             </button>

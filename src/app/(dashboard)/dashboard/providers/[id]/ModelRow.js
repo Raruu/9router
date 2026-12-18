@@ -2,7 +2,7 @@ import { useState } from "react";
 import PropTypes from "prop-types";
 import { CapacityBadges, ModelDetailModal } from "@/shared/components";
 
-export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, isCustom, isFree, onDeleteAlias, onEdit, onTest, isTesting, onDisable, onToggleLock, locked, removeTitle, caps, thinkingSuffix }) {
+export default function ModelRow({ model, fullModel, alias, copied, onCopy, testStatus, testError, isCustom, isFree, onDeleteAlias, onEdit, onTest, isTesting, onDisable, onToggleLock, locked, removeTitle, caps, thinkingSuffix }) {
   const [showDetail, setShowDetail] = useState(false);
   const displayModel = thinkingSuffix ? `${fullModel}(${thinkingSuffix})` : fullModel;
   const borderColor = testStatus === "ok"
@@ -32,16 +32,21 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
             {model.name && <span className="break-all sm:truncate text-[9px] italic text-text-muted/70">{model.name}</span>}
             <CapacityBadges caps={caps} size={12} />
           </span>
+          {testStatus === "error" && testError && (
+            <p role="status" className="break-words pl-1 text-xs text-red-500">{testError}</p>
+          )}
         </div>
         <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
           {onTest && (
             <div className="relative shrink-0 group/btn">
               <button
+                type="button"
+                aria-label={`Test ${displayModel}`}
                 onClick={onTest}
                 disabled={isTesting}
-                className={`rounded p-0.5 text-text-muted transition-opacity hover:bg-sidebar hover:text-primary ${isTesting ? "opacity-100" : "opacity-50 group-hover:opacity-100"}`}
+                className={`rounded p-0.5 text-text-muted transition-opacity hover:bg-sidebar hover:text-primary ${isTesting ? "opacity-100" : "opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"}`}
               >
-                <span className="material-symbols-outlined text-sm" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
+                <span className="material-symbols-outlined text-base" style={isTesting ? { animation: "spin 1s linear infinite" } : undefined}>
                   {isTesting ? "progress_activity" : "science"}
                 </span>
               </button>
@@ -52,10 +57,12 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           )}
           <div className="relative shrink-0 group/btn">
             <button
+              type="button"
+              aria-label={`Copy ${displayModel}`}
               onClick={() => onCopy(displayModel, `model-${model.id}`)}
               className="rounded p-0.5 text-text-muted opacity-50 transition-opacity hover:bg-sidebar hover:text-primary group-hover:opacity-100"
             >
-              <span className="material-symbols-outlined text-sm">
+              <span className="material-symbols-outlined text-base">
                 {copied === `model-${model.id}` ? "check" : "content_copy"}
               </span>
             </button>
@@ -95,19 +102,23 @@ export default function ModelRow({ model, fullModel, alias, copied, onCopy, test
           )}
           {isCustom ? (
             <button
+              type="button"
+              aria-label={`Remove ${displayModel}`}
               onClick={onDeleteAlias}
-              className="rounded p-0.5 text-text-muted opacity-50 transition-opacity hover:bg-red-500/10 hover:text-red-500 group-hover:opacity-100"
+              className="rounded p-0.5 text-text-muted opacity-100 transition-opacity hover:bg-red-500/10 hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
               title={removeTitle || "Remove custom model"}
             >
-              <span className="material-symbols-outlined text-sm">close</span>
+              <span className="material-symbols-outlined text-base">close</span>
             </button>
           ) : onDisable ? (
             <button
+              type="button"
+              aria-label={`Disable ${displayModel}`}
               onClick={onDisable}
-              className="rounded p-0.5 text-text-muted opacity-50 transition-opacity hover:bg-red-500/10 hover:text-red-500 group-hover:opacity-100"
+              className="rounded p-0.5 text-text-muted opacity-100 transition-opacity hover:bg-red-500/10 hover:text-red-500 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100"
               title="Disable this model"
             >
-              <span className="material-symbols-outlined text-sm">close</span>
+              <span className="material-symbols-outlined text-base">close</span>
             </button>
           ) : null}
         </div>
@@ -133,6 +144,7 @@ ModelRow.propTypes = {
   copied: PropTypes.string,
   onCopy: PropTypes.func.isRequired,
   testStatus: PropTypes.oneOf(["ok", "error"]),
+  testError: PropTypes.string,
   isCustom: PropTypes.bool,
   isFree: PropTypes.bool,
   onDeleteAlias: PropTypes.func,

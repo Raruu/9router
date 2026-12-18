@@ -236,8 +236,11 @@ export function translateNonStreamingResponse(responseBody, targetFormat, source
 /**
  * Handle non-streaming response from provider.
  */
-export async function handleNonStreamingResponse({ providerResponse, provider, displayProvider, model, sourceFormat, targetFormat, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, responseModelOverride, reqLogger, toolNameMap, customToolNames, trackDone, appendLog, pxpipe, reqTag, log, thinking }) {
-  trackDone();
+export async function handleNonStreamingResponse(options) {
+  return readNonStreamingResponse(options).finally(options.trackDone);
+}
+
+async function readNonStreamingResponse({ providerResponse, provider, displayProvider, model, sourceFormat, targetFormat, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, responseModelOverride, reqLogger, toolNameMap, customToolNames, trackDone, appendLog, pxpipe, reqTag, log, thinking }) {
   const contentType = providerResponse.headers.get("content-type") || "";
   let responseBody;
 

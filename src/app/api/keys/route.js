@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { getApiKeys, createApiKey } from "@/lib/localDb";
 import { getConsistentMachineId } from "@/shared/utils/machineId";
+import { validateKeyMetaInput } from "@/shared/utils/keyLimits.js";
+import { API_KEY_NAME_MAX_LENGTH } from "@/shared/constants/apiKeys.js";
 
 export const dynamic = "force-dynamic";
 
@@ -24,19 +26,28 @@ export async function POST(request) {
     if (!name) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
     }
+    if (typeof name !== "string" || name.trim().length > API_KEY_NAME_MAX_LENGTH) {
+      return NextResponse.json({ error: `Name must be ${API_KEY_NAME_MAX_LENGTH} characters or fewer` }, { status: 400 });
+    }
+
+    const meta = validateKeyMetaInput(body);
+    if (!meta.ok) return NextResponse.json({ error: meta.error }, { status: 400 });
 
     // Always get machineId from server
     const machineId = await getConsistentMachineId();
-    const apiKey = await createApiKey(name, machineId, {
+    const apiKey = await createApiKey(name.trim(), machineId, {
       limitType,
       tokenLimit,
       requestLimit,
       allowedModels,
+      note: meta.value.note,
+      expiresAt: meta.value.expiresAt,
     });
 
     return NextResponse.json({
       key: apiKey.key,
       name: apiKey.name,
+      note: apiKey.note,
       id: apiKey.id,
       machineId: apiKey.machineId,
       limitType: apiKey.limitType,
@@ -45,6 +56,7 @@ export async function POST(request) {
       requestLimit: apiKey.requestLimit,
       usedRequests: apiKey.usedRequests,
       allowedModels: apiKey.allowedModels,
+      expiresAt: apiKey.expiresAt,
       createdAt: apiKey.createdAt,
     }, { status: 201 });
   } catch (error) {
