@@ -438,26 +438,15 @@ export default function ThinkingClassifierPage() {
           if (!model?.value) return;
           setForm((prev) => {
             if (!prev) return prev;
-            const models = normalizeClassifierModels(
-              [...prev.models, { model: model.value, timeoutMs: prev.timeoutMs }],
-              prev.timeoutMs,
-            );
-            return { ...prev, models };
-          });
-        }}
-        onDeselect={(model) => {
-          if (!model?.value) return;
-          setForm((prev) => {
-            if (!prev) return prev;
-            const models = prev.models.filter((m) => m.model !== model.value);
-            return { ...prev, models: models.length > 0 ? models : [{ model: "", timeoutMs: prev.timeoutMs }] };
+            return { ...prev, models: [{ model: model.value, timeoutMs: prev.timeoutMs }] };
           });
         }}
         activeProviders={activeProviders}
-        title="Add classifier model"
+        title="Select classifier model or combo"
         kindFilter="systemone"
-        addedModelValues={form?.models?.map((m) => m.model).filter(Boolean) || []}
-        closeOnSelect={false}
+        includeCombos
+        addedModelValues={form?.models?.[0]?.model ? [form.models[0].model] : []}
+        closeOnSelect={true}
       />
 
       <ConfirmModal

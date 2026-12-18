@@ -13,7 +13,7 @@ import { getProviderCredentials } from "@/sse/services/auth.js";
 import { checkAndRefreshToken } from "@/sse/services/tokenRefresh.js";
 import { getModelInfo } from "@/sse/services/model.js";
 import { getThinkingClassifierByName } from "@/lib/db/repos/thinkingClassifiersRepo.js";
-import { getProviderConnections, getProviderNodes, getCombos, getModelAliases } from "@/lib/localDb";
+import { getProviderConnections, getProviderNodes, getCombos, getModelAliases, getSettings } from "@/lib/localDb";
 import { buildProviderIdByPrefix } from "@/lib/providerPrefixMap.js";
 import { saveRequestUsage } from "@/lib/usageDb.js";
 import { handleSystemoneCore } from "open-sse/handlers/systemoneCore.js";
@@ -23,6 +23,7 @@ import { CLAUDE_BLOCK, RESPONSES_ITEM } from "open-sse/translator/schema/index.j
 import { estimateTextTokens } from "open-sse/utils/tokenEstimate.js";
 import { extractThinking } from "open-sse/translator/concerns/thinkingUnified.js";
 import { comboEffortTiers } from "open-sse/providers/comboCapabilities.js";
+import { getComboModelsFromData, getRotatedModels } from "open-sse/services/combo.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import {
   buildClassifierQuestions,
@@ -267,9 +268,11 @@ export function extractPromptText(body, options = {}) {
  * Run one classifier profile over the request's prompt text.
  *
  * The profile's models are tried IN ORDER as fallbacks: the first model that
- * returns usable answers wins. A model that cannot be routed (a combo name, a
- * typo), has no available account, errors, times out, or answers nothing usable
- * simply advances to the next. Each attempt gets its own timeout budget.
+ * returns usable answers wins. A combo name expands to its members (in fallback
+ * order, or rotated when the combo is round-robin) and each member is tried the
+ * same way. A model that cannot be routed (an unknown id), has no available
+ * account, errors, times out, or answers nothing usable simply advances to the
+ * next. Each attempt gets its own timeout budget.
  *
  * Fail-open by contract: when every model fails this resolves to
  * `{ levels: [], scores: [] }` and the caller falls back to the profile's
@@ -301,74 +304,90 @@ export async function classifyWithProfile({ profile, body, log }) {
     const questions = buildClassifierQuestions(profile);
     if (!questions) return fail("profile has no questions");
 
+    // A combo name is only resolvable via the combos table; skip the lookup
+    // when every entry is already a provider/model string.
+    const needsCombos = models.some((entry) => typeof entry.model === "string" && entry.model && !entry.model.includes("/"));
+    const combos = needsCombos ? await getCombos().catch(() => []) : [];
+    const settings = needsCombos ? await getSettings().catch(() => ({})) : {};
+
     for (const entry of models) {
-      const modelStr = entry.model;
+      const entryModel = entry.model;
       const timeoutMs = Number.isFinite(entry.timeoutMs) ? entry.timeoutMs : DEFAULT_CLASSIFIER_TIMEOUT_MS;
-      attempts += 1;
-      try {
-        const modelInfo = await getModelInfo(modelStr);
-        if (!modelInfo?.provider) {
-          // A combo name or an unresolvable id — nothing to route.
-          lastError = `invalid classifier model: ${modelStr}`;
+      const comboModels = getComboModelsFromData(entryModel, combos);
+      let targets = [entryModel];
+      if (comboModels) {
+        const comboStrategies = settings.comboStrategies || {};
+        const comboStrategy = comboStrategies[entryModel]?.fallbackStrategy || settings.comboStrategy || "fallback";
+        targets = getRotatedModels(comboModels, entryModel, comboStrategy, settings.comboStickyRoundRobinLimit);
+      }
+
+      for (const modelStr of targets) {
+        attempts += 1;
+        try {
+          const modelInfo = await getModelInfo(modelStr);
+          if (!modelInfo?.provider) {
+            // An unresolvable id — nothing to route.
+            lastError = `invalid classifier model: ${modelStr}`;
+            continue;
+          }
+
+          const credentials = await getProviderCredentials(modelInfo.provider, null, modelInfo.model);
+          if (!credentials || credentials.allRateLimited) {
+            lastError = `${modelStr}: account unavailable`;
+            continue;
+          }
+
+          const refreshed = await checkAndRefreshToken(modelInfo.provider, credentials);
+
+          const result = await handleSystemoneCore({
+            body: { model: modelStr, state: text, questions },
+            modelInfo,
+            credentials: refreshed,
+            log,
+            timeoutMs,
+          });
+
+          if (!result?.success) {
+            lastError = `${modelStr}: ${result?.error || "request failed"}`;
+            continue;
+          }
+
+          const json = await result.response.json().catch(() => null);
+          const answers = json?.answers || null;
+          const levels = resolveClassifierLevel(profile, answers);
+          // Per-question scores for Usage → Details; the winner leads the list.
+          const scores = resolveClassifierScores(profile, answers);
+
+          // Cost stays visible in Usage; endpoint tags it as internal so it is not
+          // mistaken for client traffic. Recorded even on an unusable answer — the
+          // call was billed.
+          const usage = result.usage;
+          if (usage && (usage.prompt_tokens || usage.completion_tokens)) {
+            saveRequestUsage({
+              provider: modelInfo.provider,
+              model: modelInfo.model,
+              tokens: usage,
+              connectionId: credentials.connectionId,
+              endpoint: "/internal/thinking-classifier",
+              status: levels.length > 0 ? "success" : "error",
+            }).catch(() => {});
+          }
+
+          if (levels.length === 0) {
+            lastError = `${modelStr}: no usable answer`;
+            continue;
+          }
+
+          return {
+            levels, scores, answers, usedModel: modelStr, attempts,
+            latencyMs: Date.now() - startedAt, error: null,
+          };
+        } catch (error) {
+          // A single model's failure (timeout, network, provider throw) must not
+          // abort the fallback chain.
+          lastError = `${modelStr}: ${error?.message || String(error)}`;
           continue;
         }
-
-        const credentials = await getProviderCredentials(modelInfo.provider, null, modelInfo.model);
-        if (!credentials || credentials.allRateLimited) {
-          lastError = `${modelStr}: account unavailable`;
-          continue;
-        }
-
-        const refreshed = await checkAndRefreshToken(modelInfo.provider, credentials);
-
-        const result = await handleSystemoneCore({
-          body: { model: modelStr, state: text, questions },
-          modelInfo,
-          credentials: refreshed,
-          log,
-          timeoutMs,
-        });
-
-        if (!result?.success) {
-          lastError = `${modelStr}: ${result?.error || "request failed"}`;
-          continue;
-        }
-
-        const json = await result.response.json().catch(() => null);
-        const answers = json?.answers || null;
-        const levels = resolveClassifierLevel(profile, answers);
-        // Per-question scores for Usage → Details; the winner leads the list.
-        const scores = resolveClassifierScores(profile, answers);
-
-        // Cost stays visible in Usage; endpoint tags it as internal so it is not
-        // mistaken for client traffic. Recorded even on an unusable answer — the
-        // call was billed.
-        const usage = result.usage;
-        if (usage && (usage.prompt_tokens || usage.completion_tokens)) {
-          saveRequestUsage({
-            provider: modelInfo.provider,
-            model: modelInfo.model,
-            tokens: usage,
-            connectionId: credentials.connectionId,
-            endpoint: "/internal/thinking-classifier",
-            status: levels.length > 0 ? "success" : "error",
-          }).catch(() => {});
-        }
-
-        if (levels.length === 0) {
-          lastError = `${modelStr}: no usable answer`;
-          continue;
-        }
-
-        return {
-          levels, scores, answers, usedModel: modelStr, attempts,
-          latencyMs: Date.now() - startedAt, error: null,
-        };
-      } catch (error) {
-        // A single model's failure (timeout, network, provider throw) must not
-        // abort the fallback chain.
-        lastError = `${modelStr}: ${error?.message || String(error)}`;
-        continue;
       }
     }
 

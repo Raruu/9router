@@ -9,6 +9,8 @@ const mocks = {
   supportedLevels: null,
   levelsByModel: {},
   comboModels: null,
+  combos: [],
+  settings: {},
   handleSystemoneCore: vi.fn(),
   saveRequestUsage: vi.fn(),
 };
@@ -38,8 +40,9 @@ vi.mock("open-sse/providers/thinkingLevels.js", () => ({
 vi.mock("@/lib/localDb", () => ({
   getProviderConnections: vi.fn(async () => []),
   getProviderNodes: vi.fn(async () => []),
-  getCombos: vi.fn(async () => []),
+  getCombos: vi.fn(async () => mocks.combos),
   getModelAliases: vi.fn(async () => ({})),
+  getSettings: vi.fn(async () => mocks.settings),
 }));
 
 vi.mock("@/lib/providerPrefixMap.js", () => ({
@@ -91,6 +94,8 @@ beforeEach(() => {
   mocks.supportedLevels = null;
   mocks.levelsByModel = {};
   mocks.comboModels = null;
+  mocks.combos = [];
+  mocks.settings = {};
   mocks.handleSystemoneCore.mockReset();
   mocks.handleSystemoneCore.mockImplementation(async () => mocks.systemoneResult);
   // Default router: split "prefix/model". Individual tests override with
@@ -410,6 +415,61 @@ describe("model fallback chain", () => {
     expect(decision.usedModel).toBe("oc/second");
     // The unroutable entry never reached the upstream call.
     expect(mocks.handleSystemoneCore).toHaveBeenCalledTimes(1);
+  });
+
+  it("expands a combo classifier model and uses the first member that answers", async () => {
+    mocks.combos = [{ name: "sys-combo", kind: "systemone", models: ["oc/first", "oc/second"] }];
+    mocks.profile = withModels([{ model: "sys-combo" }]);
+    getModelInfo.mockImplementation(async (modelStr) => {
+      if (!modelStr.includes("/")) return { provider: null, model: modelStr };
+      const [provider, ...rest] = modelStr.split("/");
+      return { provider, model: rest.join("/") };
+    });
+    mocks.handleSystemoneCore
+      .mockImplementationOnce(async () => ({ success: false, status: 502, error: "down" }))
+      .mockImplementationOnce(async () => mocks.systemoneResult);
+    const body = { reasoning_effort: "laya", messages: [{ role: "user", content: "hi" }] };
+    const decision = await applyThinkingClassifier(body, null);
+    expect(decision.usedModel).toBe("oc/second");
+    expect(decision.fallback).toBe(false);
+    expect(mocks.handleSystemoneCore).toHaveBeenCalledTimes(2);
+    expect(mocks.handleSystemoneCore.mock.calls.map(([arg]) => arg.body.model)).toEqual(["oc/first", "oc/second"]);
+  });
+
+  it("falls back across combo members before failing open", async () => {
+    mocks.combos = [{ name: "sys-combo", kind: "systemone", models: ["oc/first", "oc/second"] }];
+    mocks.profile = withModels([{ model: "sys-combo" }]);
+    getModelInfo.mockImplementation(async (modelStr) => {
+      if (!modelStr.includes("/")) return { provider: null, model: modelStr };
+      const [provider, ...rest] = modelStr.split("/");
+      return { provider, model: rest.join("/") };
+    });
+    mocks.handleSystemoneCore.mockImplementation(async () => ({ success: false, error: "down" }));
+    const body = { reasoning_effort: "laya", messages: [{ role: "user", content: "hi" }] };
+    const decision = await applyThinkingClassifier(body, null);
+    expect(decision.fallback).toBe(true);
+    expect(decision.level).toBe("medium");
+    expect(mocks.handleSystemoneCore).toHaveBeenCalledTimes(2);
+  });
+
+  it("rotates a round-robin combo's members across classifier calls", async () => {
+    const comboName = "rr-sys-combo";
+    mocks.combos = [{ name: comboName, kind: "systemone", models: ["oc/a", "oc/b"] }];
+    mocks.settings = { comboStrategies: { [comboName]: { fallbackStrategy: "round-robin" } }, comboStickyRoundRobinLimit: 1 };
+    mocks.profile = withModels([{ model: comboName }]);
+    getModelInfo.mockImplementation(async (modelStr) => {
+      if (!modelStr.includes("/")) return { provider: null, model: modelStr };
+      const [provider, ...rest] = modelStr.split("/");
+      return { provider, model: rest.join("/") };
+    });
+    mocks.handleSystemoneCore.mockImplementation(async () => ({ success: false, error: "down" }));
+    await applyThinkingClassifier({ reasoning_effort: "laya", messages: [{ role: "user", content: "hi" }] }, null);
+    const first = mocks.handleSystemoneCore.mock.calls.map(([arg]) => arg.modelInfo.model);
+    mocks.handleSystemoneCore.mockClear();
+    await applyThinkingClassifier({ reasoning_effort: "laya", messages: [{ role: "user", content: "hi" }] }, null);
+    const second = mocks.handleSystemoneCore.mock.calls.map(([arg]) => arg.modelInfo.model);
+    expect(first).toEqual(["a", "b"]);
+    expect(second).toEqual(["b", "a"]);
   });
 
   it("falls back to fallbackLevel when every model fails", async () => {
