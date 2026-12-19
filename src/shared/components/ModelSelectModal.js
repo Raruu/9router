@@ -93,6 +93,7 @@ export default function ModelSelectModal({
   addedModelValues = [],
   closeOnSelect = true,
   allowProviderWildcard = false,
+  includeCombos = false,
 }) {
   // Live-fetched connections on modal open, fallback to activeProviders prop
   const [fetchedConnections, setFetchedConnections] = useState(null);
@@ -564,12 +565,21 @@ export default function ModelSelectModal({
   // Parse search query into structured query (regex, positive tokens, negative tokens)
   const parsedQuery = useMemo(() => parseSearchQuery(searchQuery), [searchQuery]);
 
-  // Filter combos by search query (and hide combos when kindFilter is set — combos are LLM-only by design)
+  // Combos belong to a kind: LLM pickers see only LLM/unspecified combos, and a
+  // kind-filtered picker hides combos unless the caller opts in (e.g. the
+  // thinking classifier picking a System One combo) — then only that kind's.
   const filteredCombos = useMemo(() => {
-    if (effectiveKind || capFilter) return [];
-    if (parsedQuery.isEmpty) return combos;
-    return combos.filter((c) => matchesSearch(c.name, parsedQuery));
-  }, [combos, parsedQuery, effectiveKind, capFilter]);
+    if (capFilter) return [];
+    let list = combos;
+    if (effectiveKind) {
+      if (!includeCombos) return [];
+      list = list.filter((c) => c.kind === effectiveKind);
+    } else {
+      list = list.filter((c) => !c.kind || c.kind === "llm");
+    }
+    if (parsedQuery.isEmpty) return list;
+    return list.filter((c) => matchesSearch(c.name, parsedQuery));
+  }, [combos, parsedQuery, effectiveKind, capFilter, includeCombos]);
 
   // Filter models by capability, then by search query. Search matches the
   // provider name or prefix too: a provider hit keeps its whole model list so
@@ -666,7 +676,9 @@ export default function ModelSelectModal({
         <span>
           {allowProviderWildcard
             ? "Click to add/remove a model, or click a provider name for wildcard (e.g. provider/*). Search supports exclusions (e.g. claude -haiku) and RegEx (/pattern/)."
-            : "Click to add, click again to remove. Search supports exclusions (e.g. claude -haiku) and RegEx (/pattern/)."}
+            : closeOnSelect
+              ? "Click to select. Search supports exclusions (e.g. claude -haiku) and RegEx (/pattern/)."
+              : "Click to add, click again to remove. Search supports exclusions (e.g. claude -haiku) and RegEx (/pattern/)."}
         </span>
       </div>
 
@@ -912,4 +924,5 @@ ModelSelectModal.propTypes = {
   addedModelValues: PropTypes.arrayOf(PropTypes.string),
   closeOnSelect: PropTypes.bool,
   allowProviderWildcard: PropTypes.bool,
+  includeCombos: PropTypes.bool,
 };

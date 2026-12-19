@@ -5,7 +5,8 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { Card, Button, Input, Toggle, ModelSelectModal } from "@/shared/components";
 import ProviderIcon from "@/shared/components/ProviderIcon";
-import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS } from "@/shared/constants/providers";
+import { AI_PROVIDERS, MEDIA_PROVIDER_KINDS, getProviderByAlias } from "@/shared/constants/providers";
+import { getProviderIconSrcForNode } from "@/shared/utils/providerIcon";
 
 // Parse "providerId/model" or just "providerId" → { providerId, model }
 function parseModelEntry(entry) {
@@ -22,6 +23,7 @@ const KIND_LABELS = {
   webFetch: "Web Fetch",
   image: "Text to Image",
   tts: "Text To Speech",
+  systemone: "System One",
 };
 
 const EXAMPLE_PATHS = {
@@ -29,6 +31,7 @@ const EXAMPLE_PATHS = {
   webFetch: "/v1/web/fetch",
   image: "/v1/images/generations",
   tts: "/v1/audio/speech",
+  systemone: "/v1/systemone",
 };
 
 const EXAMPLE_BODIES = {
@@ -36,6 +39,7 @@ const EXAMPLE_BODIES = {
   webFetch: (n) => ({ model: n, url: "https://example.com", format: "markdown" }),
   image: (n) => ({ model: n, prompt: "A cute cat playing piano", n: 1, size: "1024x1024" }),
   tts: (n) => ({ model: n, input: "Hello, this is a test.", voice: "alloy" }),
+  systemone: (n) => ({ model: n, state: "Should I use a higher reasoning effort for this task?", questions: { test: { type: "noul", instructions: "Is this a test question?" } } }),
 };
 
 // Map combo.kind → listing route to go back to
@@ -295,16 +299,17 @@ export default function ComboDetailPage() {
           <div className="flex flex-col gap-2">
             {providers.map((entry, idx) => {
               const { providerId, model } = parseModelEntry(entry);
-              const p = AI_PROVIDERS[providerId];
+              const p = AI_PROVIDERS[providerId] || getProviderByAlias(providerId);
+              const iconId = p?.id || providerId;
               return (
                 <div key={`${entry}-${idx}`} className="flex items-center gap-3 p-2 rounded-lg bg-black/[0.02] dark:bg-white/[0.02]">
                   <span className="text-xs text-text-muted w-5 text-center">{idx + 1}</span>
                   <ProviderIcon
-                    src={`/providers/${providerId}.png`}
-                    alt={p?.name || providerId}
+                    src={getProviderIconSrcForNode(iconId, p?.iconVersion, p?.apiType)}
+                    alt={p?.name || iconId}
                     size={24}
                     className="object-contain rounded shrink-0"
-                    fallbackText={p?.textIcon || providerId.slice(0, 2).toUpperCase()}
+                    fallbackText={p?.textIcon || iconId.slice(0, 2).toUpperCase()}
                     fallbackColor={p?.color}
                   />
                   <div className="min-w-0 flex-1">

@@ -22,7 +22,7 @@ vi.mock("../../src/sse/services/auth.js", () => ({
 }));
 
 vi.mock("@/lib/localDb", () => ({ getSettings: mocks.getSettings }));
-vi.mock("../../src/sse/services/model.js", () => ({ getModelInfo: mocks.getModelInfo }));
+vi.mock("../../src/sse/services/model.js", () => ({ getModelInfo: mocks.getModelInfo, getComboModels: vi.fn(async () => null) }));
 vi.mock("../../src/sse/utils/logger.js", () => ({
   request: vi.fn(),
   debug: vi.fn(),
