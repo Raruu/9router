@@ -42,7 +42,7 @@ function ProviderCard({ provider, kind, connections, onToggle }) {
 
   return (
     <div className="group relative">
-      <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="block">
+      <Link href={`/dashboard/media-providers/${kind}/${provider.id}`} className="block h-full">
         <Card padding="xs" className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}>
           <div className="flex min-w-0 items-center gap-3 pr-12">
             <div

@@ -50,7 +50,7 @@ function MediaProviderCard({ provider, kind, connections, isCustom, onToggle, hr
 
   return (
     <div className="group relative">
-      <Link href={href || `/dashboard/media-providers/${kind}/${provider.id}`} className="block">
+      <Link href={href || `/dashboard/media-providers/${kind}/${provider.id}`} className="block h-full">
         <Card
           padding="xs"
           className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}
