@@ -3,6 +3,7 @@
  */
 
 import { FORMATS } from "../translator/formats.js";
+import { estimateRequestTokens } from "./tokenEstimate.js";
 
 // Legacy per-chunk usage console line; off by default (superseded by "📊 done")
 const DEBUG_USAGE = process.env.LOG_USAGE_VERBOSE === "1";
@@ -210,6 +211,9 @@ export function canonicalizeUsage(usage) {
   const cacheCreation1h = Math.min(cacheCreation, num(usage.cache_creation_1h_input_tokens ?? usage.cache_creation?.ephemeral_1h_input_tokens));
   if (cacheCreation1h > 0) result.cache_creation_1h_input_tokens = cacheCreation1h;
   if (reasoning > 0) result.reasoning_tokens = reasoning;
+  // Carry the marker through: an estimated count must not be stored as if it
+  // had been measured by the provider.
+  if (usage.estimated) result.estimated = true;
   return result;
 }
 
@@ -332,9 +336,18 @@ export function extractUsage(chunk) {
 // message_delta.input_tokens as the NON-CACHED portion alongside cache fields.
 // In that case max-merge keeps the inflated pre-cache total; prefer the delta's
 // input_tokens so canonicalizeUsage folds cache correctly.
+//
+// Estimates are placeholders, never data. OpenAI streams send finish_reason
+// one chunk before the usage trailer, so the stream layer may already hold an
+// estimate (JSON body length / 4 — base64 images count as text, so it can be
+// orders of magnitude too high) when the real usage arrives. Max-merging the
+// two would persist the inflated estimate. Real usage carrying an input count
+// replaces an estimate outright, and an estimate never overrides real usage.
 export function mergeUsage(prev, next) {
   if (!prev) return next || null;
   if (!next) return prev;
+  if (prev.estimated && !next.estimated && hasRealInput(next)) return { ...next };
+  if (next.estimated && !prev.estimated && hasValidUsage(prev)) return prev;
   const merged = { ...prev };
   const nextHasCache = next.cache_read_input_tokens != null || next.cache_creation_input_tokens != null;
   const prevHasCache = prev.cache_read_input_tokens != null || prev.cache_creation_input_tokens != null;
@@ -355,24 +368,19 @@ export function mergeUsage(prev, next) {
   return merged;
 }
 
+function hasRealInput(usage) {
+  const input = usage.prompt_tokens ?? usage.input_tokens;
+  return typeof input === "number" && Number.isFinite(input) && input > 0;
+}
+
 /**
  * Estimate input tokens from request body
- * Calculate total body size for more accurate estimation
+ * Count text, not raw JSON bytes: base64 data URIs (images/PDFs/audio) are
+ * collapsed to a tiny placeholder so a 1.5 MB screenshot is not billed as
+ * ~390k input tokens.
  */
 export function estimateInputTokens(body) {
-  if (!body || typeof body !== "object") return 0;
-
-  try {
-    // Calculate total body size (includes messages, tools, system, thinking config, etc.)
-    const bodyStr = JSON.stringify(body);
-    const totalChars = bodyStr.length;
-
-    // Estimate: ~4 chars per token (rough average across all tokenizers)
-    return Math.ceil(totalChars / 4);
-  } catch (err) {
-    // Fallback if stringify fails
-    return 0;
-  }
+  return estimateRequestTokens(body);
 }
 
 /**
