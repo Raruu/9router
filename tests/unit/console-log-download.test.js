@@ -25,6 +25,7 @@ describe("console log download helpers", () => {
 
   it("builds downloadable text from visible lines", () => {
     expect(buildConsoleLogText(["a", "b"])).toBe("a\nb\n");
+    expect(buildConsoleLogText([{ line: "a", level: "info" }, { line: "b", level: "warn" }])).toBe("a\nb\n");
     expect(buildConsoleLogText([])).toBe("");
   });
 });

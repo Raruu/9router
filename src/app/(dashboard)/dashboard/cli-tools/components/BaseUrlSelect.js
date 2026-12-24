@@ -96,7 +96,7 @@ export default function BaseUrlSelect({
     setPickerOpen(false);
   };
 
-  const useCustom = () => {
+  const applyCustom = () => {
     const url = normalizeUrl(draftUrl.trim(), withV1);
     if (url) choose(url);
   };
@@ -163,7 +163,7 @@ export default function BaseUrlSelect({
                 type="url"
                 value={draftUrl}
                 onChange={(event) => setDraftUrl(event.target.value)}
-                onKeyDown={(event) => { if (event.key === "Enter") useCustom(); }}
+                onKeyDown={(event) => { if (event.key === "Enter") applyCustom(); }}
                 placeholder={withV1 ? "https://example.com/v1" : "https://example.com"}
                 aria-label="Custom endpoint"
                 aria-describedby="custom-endpoint-help"
@@ -171,7 +171,7 @@ export default function BaseUrlSelect({
                 spellCheck={false}
                 className="h-9 min-w-0 flex-1 rounded-full px-3 font-mono text-xs text-text-main lg-inset focus:outline-none focus:ring-2 focus:ring-brand-500/25"
               />
-              <Button size="sm" onClick={useCustom} disabled={!draftUrl.trim()}>
+              <Button size="sm" onClick={applyCustom} disabled={!draftUrl.trim()}>
                 Use
               </Button>
             </div>

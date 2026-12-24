@@ -38,27 +38,6 @@ async function resolveNativeImageEdit(provider, model) {
     return false;
   }
 }
-
-function recordImageRequestUsage({ provider, model, connectionId, apiKey, endpoint, usage }) {
-  if (!usage || typeof usage !== "object") return;
-  const promptTokens = usage.prompt_tokens;
-  const completionTokens = usage.completion_tokens;
-  if (!Number.isSafeInteger(promptTokens) || promptTokens < 0 ||
-      !Number.isSafeInteger(completionTokens) || completionTokens < 0) {
-    return;
-  }
-
-  saveRequestUsage({
-    provider,
-    model,
-    connectionId: connectionId || undefined,
-    apiKey: apiKey || undefined,
-    endpoint: endpoint || null,
-    tokens: usage,
-    status: "success",
-  }).catch(() => {});
-}
-
 /**
  * Handle image generation request
  * @param {Request} request
@@ -157,6 +136,12 @@ async function handleSingleModelImage(body, modelStr, { action = "generations", 
   const jobTimeoutMs = typeof jobTimeoutFor === "function" ? jobTimeoutFor(provider) : undefined;
   const modelOptions = { nativeImageEdit: await resolveNativeImageEdit(provider, model) };
 
+  function recordUsage(tokens = {}, connectionId) {
+    return saveRequestUsage({
+      provider, model, connectionId, apiKey: apiKey || undefined, endpoint, tokens, status: "success",
+    }).catch(() => log.warn("IMAGE", "Failed to save image usage"));
+  }
+
   // noAuth providers — no credential needed
   if (NO_AUTH_PROVIDERS.has(provider)) {
     const result = await handleImageGenerationCore({
@@ -167,6 +152,7 @@ async function handleSingleModelImage(body, modelStr, { action = "generations", 
       modelInfo: { provider, model },
       credentials: null,
       binaryOutput,
+      onRequestSuccess: recordUsage,
     });
     if (result.success) return result.response;
     return errorResponse(result.status || HTTP_STATUS.BAD_GATEWAY, result.error || "Image generation failed");
@@ -224,17 +210,8 @@ async function handleSingleModelImage(body, modelStr, { action = "generations", 
           testStatus: "active"
         });
       },
-      onUsage: (usage) => {
-        recordImageRequestUsage({
-          provider,
-          model,
-          connectionId: credentials.connectionId,
-          apiKey,
-          endpoint,
-          usage,
-        });
-      },
-      onRequestSuccess: async () => {
+      onRequestSuccess: async (tokens) => {
+        await recordUsage(tokens, credentials.connectionId);
         await clearAccountError(credentials.connectionId, credentials, model);
         // Cookies that rotate on use (Clerk `__client`) are mutated in place by
         // the executor — persist the new value so the chain does not drift.

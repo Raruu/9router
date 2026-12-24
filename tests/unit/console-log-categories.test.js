@@ -64,4 +64,14 @@ describe("console log categories", () => {
     expect(match("refresh", line)).toBe(false);
     expect(match("errors", line)).toBe(false);
   });
+
+  it("filters { line, level } buffer entries by their line text", () => {
+    const request = { line: "[12:00:01] 📥 POST /v1/chat/completions | openai/gpt", level: "info" };
+    const error = { line: "[12:00:02] ✗ ERROR 502 · openai/gpt", level: "error" };
+    expect(match("all", request)).toBe(true);
+    expect(match("requests", request)).toBe(true);
+    expect(match("errors", request)).toBe(false);
+    expect(match("requests", error)).toBe(true);
+    expect(match("errors", error)).toBe(true);
+  });
 });

@@ -1,3 +1,31 @@
+# v0.6.5 (2026-12-22)
+
+## Features
+- **Model catalog** refreshes every six hours for supported providers using one available account per provider. If a refresh fails, the last saved list stays available.
+- **Models** include Claude Opus and Sonnet 5.6, Gemini Helium, Gemini 4 Carbon and Neon, and GPT-6.3 Astra on OpenAI and GitHub Copilot. Updated pricing, model limits and reasoning levels across providers.
+- **Reasoning** now supports Persistent effort for GPT-6.3 Astra in Codex. Claude and Codex replay data is encrypted in SQLite, with recovery rules per provider and endpoint.
+- **Usage** adds `GET /api/usage/keys` for all configured keys, including unused ones. Filter this report and `GET /api/usage/stats` by `keyId`. (thanks @nurhikam, #6229)
+- **OpenRouter** shows available credits, effective budget and daily free-model requests in Usage. (thanks @rpeyron, #6230)
+- **Jina Search** adds web and news search through `jina-reader` on `/v1/search`, with domain, country and language filters. (thanks @nurafandito, #6199)
+- **Sign-in** adds PKCE and account eligibility checks for Antigravity. Google AI Ultra users on remote servers can paste a callback URL or authorization code. (thanks @mj10612, #6232)
+- **Dashboard** lists healthy connected providers first (thanks @mj10612, #6182) and colors console messages by log level (thanks @minhtan143, #6167). Gemini now appears as Gemini (AI Studio).
+
+## Fixes
+- **Codex** preserves tool namespaces across providers. Thanks @JessenReinhart (#4601) for the original approach, @huutrungle2001 (#4810) for adapting it and testing round trips, and @CaoHoangPhuc (#5378) for identifying the Responses Lite case.
+- **Gemini** restores missing tool signatures across turns.
+- **ChatGPT** skips unsupported tools to prevent HTTP 400 errors. (thanks @ActiveInsighter, #6164)
+- **OpenCode** preserves tool names, arguments, history and allowed choices and filters non-chat models from chat lists. (thanks @Naster17, #6154)
+- **Muse Ember 1.1** uses the Responses API on OpenCode Go and supports `max` effort. Claude request translation now respects each model’s output limit. (thanks @professional-ALFIE, #6189, #6208)
+- **Reasoning** preserves the upgraded effort level when the model ID already specifies a tier. (thanks @ChownYourLife, #6233)
+- **CodeBuddy** uses live model metadata and honors limits for model aliases. (thanks @xyonium, #6169)
+- **DeepSeek V4.1** recognizes vision model aliases and keeps tool calls paired with their results. (thanks @anojndr, #6160)
+- **Combos** check the capabilities of nested combos before switching models. (thanks @mrnim94, #6213)
+- **NVIDIA** prevents empty responses from Nemotron 3.5 Lightning. Updated DeepSeek V4 Pro pricing to reflect off-peak rates. (thanks @v01dgrace, #6179)
+- **Usage** records successful image requests once even when token counts are missing, and releases live statistics listeners on disconnect (thanks @ntdat812, #3526).
+- **Performance** reduces dashboard rendering work when transparency is disabled (thanks @keicodex, #6153). Model lookups now use a cache to avoid duplicate OpenCode catalog requests. (thanks @SomSamantray, #6216)
+- **Security** strips forwarded headers from Cloudflare relay requests, updates Node.js to 22.24.0 for development and Docker, and patches dependencies.
+- **Windows tests** close SQLite before removing temporary directories to prevent file lock errors. (thanks @jerviscui, #6207)
+
 # v0.6.3-3 (2026-12-21)
 
 ## Fixes

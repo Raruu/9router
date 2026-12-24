@@ -79,3 +79,12 @@ export async function persistPriorityOrder(next, fetchImpl = fetch) {
   const byId = new Map(updates.map((update) => [update.id, update.priority]));
   return next.map((row) => (byId.has(row.id) ? { ...row, priority: byId.get(row.id) } : row));
 }
+
+export function sortProviderCards(cards) {
+  const isReady = ({ info, stats }) => !stats.allDisabled && Boolean(info.noAuth || stats.hasActiveConnection);
+  return [...cards].sort((a, b) =>
+    Number(isReady(b)) - Number(isReady(a)) ||
+    (a.info.priority ?? 999) - (b.info.priority ?? 999) ||
+    (a.info.name || "").localeCompare(b.info.name || ""),
+  );
+}
