@@ -1,3 +1,9 @@
+# v0.6.3-3 (2026-12-21)
+
+## Fixes
+- **Providers**: provider cards in mixed-height grid rows rendered their switch outside the card border — the card link did not fill the grid row while the toggle was anchored to the stretched wrapper. The link now fills the row (`block h-full`) so every card (custom, API-key, OAuth, media) stretches to the tallest card and the switch stays inside.
+- **Usage**: streamed requests from OpenAI-compatible custom providers were recorded with an inflated input-token estimate — the usage-less finish chunk got a `JSON.stringify(body).length / 4` estimate (counting base64 images/PDFs as text; a single screenshot could report hundreds of thousands to 2M tokens) that was then max-merged over the provider's real trailing usage chunk, and clients saw the estimate as prompt tokens (jumping their context meter to 100% and triggering auto-compaction). 9Router now keeps estimates out of measured usage, defers estimation until a requested `include_usage` trailer is known missing (emitting one `choices: []` estimated chunk only as a last resort), extracts and forwards usage-only trailers before the content gate so real cache counts survive, never lets an estimate outrank real usage in `mergeUsage`, ignores base64 data URIs in `estimateInputTokens`, and marks estimated counts with `(estimated)` in the done log.
+
 # v0.6.3-2 (2026-12-18)
 
 ## Features

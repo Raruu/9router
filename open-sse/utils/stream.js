@@ -67,6 +67,16 @@ export function createSSEStream(options = {}) {
 
   let buffer = "";
   let usage = null;
+  // Body-size estimate kept apart from the provider-reported usage: it is only a
+  // fallback for providers that never report usage, and must never win over a
+  // real usage trailer that arrives on a later chunk.
+  let estimatedUsage = null;
+  // Passthrough: some upstreams send finish_reason without usage and the real
+  // usage in a later chunk. When the client asked for a usage trailer, wait for
+  // it and estimate only if it never arrives (emitted before [DONE]).
+  const wantsUsageTrailer = body?.stream_options?.include_usage === true;
+  let pendingUsageEstimate = false;
+  let lastChunkMeta = null;
 
   // Tool-call ids already sent to the client, keyed by the tool-call index.
   // A late fragment that opens a NEW index without an id must not reach the
@@ -165,7 +175,9 @@ export function createSSEStream(options = {}) {
     let finalUsage = isPassthrough ? usage : state?.usage;
 
     if (!hasValidUsage(finalUsage) && totalContentLength > 0) {
-      finalUsage = estimateUsage(body, totalContentLength, isPassthrough ? FORMATS.OPENAI : sourceFormat);
+      // The provider reported no usage at all: fall back to the body-size
+      // estimate, if one was already computed for the finish chunk.
+      finalUsage = estimatedUsage || estimateUsage(body, totalContentLength, isPassthrough ? FORMATS.OPENAI : sourceFormat);
       if (isPassthrough) usage = finalUsage; else state.usage = finalUsage;
     }
 
@@ -192,6 +204,27 @@ export function createSSEStream(options = {}) {
     thinking: accumulatedThinking,
     usage: mode === STREAM_MODE.PASSTHROUGH ? usage : state?.usage,
   });
+
+  // Passthrough: the upstream finished without ever sending usage — emit one
+  // estimated usage chunk (choices: []) so the client still gets a usage trailer.
+  const emitPendingUsageEstimate = (controller) => {
+    if (!pendingUsageEstimate) return;
+    pendingUsageEstimate = false;
+    if (hasValidUsage(usage)) return;
+    const estimated = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
+    estimatedUsage = estimated;
+    const chunk = {
+      id: lastChunkMeta?.id || `chatcmpl-${Date.now()}`,
+      object: "chat.completion.chunk",
+      created: lastChunkMeta?.created || Math.floor(Date.now() / 1000),
+      model: lastChunkMeta?.model || model,
+      choices: [],
+      usage: filterUsageForFormat(estimated, FORMATS.OPENAI)
+    };
+    const output = `data: ${JSON.stringify(chunk)}\n\n`;
+    reqLogger?.appendConvertedChunk?.(output);
+    controller.enqueue(sharedEncoder.encode(output));
+  };
 
   // Emit the deferred response.completed now — at [DONE], or when the watchdog
   // below gives up on a usage trailer that never arrives.
@@ -249,6 +282,7 @@ export function createSSEStream(options = {}) {
           if (trimmed.startsWith("data:") && trimmed.slice(5).trim() === "[DONE]") {
             streamDoneSent = true;
             onTerminal?.();
+            emitPendingUsageEstimate(controller);
           }
 
           if (trimmed.startsWith("data:") && trimmed.slice(5).trim() !== "[DONE]") {
@@ -332,45 +366,65 @@ export function createSSEStream(options = {}) {
                 }
               }
 
-              if (!hasValuableContent(parsed, FORMATS.OPENAI)) {
-                continue;
-              }
-
-              const delta = parsed.choices?.[0]?.delta;
-              const content = delta?.content;
-              const reasoning = delta?.reasoning_content;
-              if (content && typeof content === "string") {
-                totalContentLength += content.length;
-                accumulatedContent += content;
-              }
-              if (reasoning && typeof reasoning === "string") {
-                totalContentLength += reasoning.length;
-                accumulatedThinking += reasoning;
-              }
-
+              // A usage-only trailer (OpenAI `choices: []` with `usage`, or an
+              // empty delta carrying `usage`) has no content to forward, but its
+              // token counts still belong to this response. Extract before the
+              // valuable-content gate drops the chunk (#6101).
               const extracted = extractUsage(parsed);
               if (extracted) {
                 usage = mergeUsage(usage, extracted);
               }
+              if (parsed.id || parsed.model) {
+                lastChunkMeta = { id: parsed.id, created: parsed.created, model: parsed.model };
+              }
+              if (pendingUsageEstimate && hasValidUsage(usage)) {
+                pendingUsageEstimate = false;
+              }
 
-              if (parsed?.type === CLAUDE_MESSAGE_STOP) onTerminal?.();
-              responsesTerminal = isOpenAIResponsesTerminalEvent(currentOpenAIResponsesEvent, parsed);
+              if (!hasValuableContent(parsed, FORMATS.OPENAI)) {
+                if (!extracted) continue;
+                // Forward the usage-only trailer as-is (standard OpenAI shape).
+                output = `data: ${JSON.stringify(parsed)}\n`;
+                injectedUsage = true;
+              } else {
+                const delta = parsed.choices?.[0]?.delta;
+                const content = delta?.content;
+                const reasoning = delta?.reasoning_content;
+                if (content && typeof content === "string") {
+                  totalContentLength += content.length;
+                  accumulatedContent += content;
+                }
+                if (reasoning && typeof reasoning === "string") {
+                  totalContentLength += reasoning.length;
+                  accumulatedThinking += reasoning;
+                }
 
-              const isFinishChunk = parsed.choices?.[0]?.finish_reason;
-              if (isFinishChunk && !hasValidUsage(parsed.usage)) {
-                const estimated = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
-                parsed.usage = filterUsageForFormat(estimated, FORMATS.OPENAI);
-                output = `data: ${JSON.stringify(parsed)}\n`;
-                usage = estimated;
-                injectedUsage = true;
-              } else if (isFinishChunk && usage) {
-                const buffered = addBufferToUsage(usage);
-                parsed.usage = filterUsageForFormat(buffered, FORMATS.OPENAI);
-                output = `data: ${JSON.stringify(parsed)}\n`;
-                injectedUsage = true;
-              } else if (idFixed || fieldsInjected || toolCallIdFixed || toolNameRestored) {
-                output = `data: ${JSON.stringify(parsed)}\n`;
-                injectedUsage = true;
+                if (parsed?.type === CLAUDE_MESSAGE_STOP) onTerminal?.();
+                responsesTerminal = isOpenAIResponsesTerminalEvent(currentOpenAIResponsesEvent, parsed);
+
+                const isFinishChunk = parsed.choices?.[0]?.finish_reason;
+                if (isFinishChunk && hasValidUsage(usage)) {
+                  const buffered = addBufferToUsage(usage);
+                  parsed.usage = filterUsageForFormat(buffered, FORMATS.OPENAI);
+                  output = `data: ${JSON.stringify(parsed)}\n`;
+                  injectedUsage = true;
+                  pendingUsageEstimate = false;
+                } else if (isFinishChunk && !hasValidUsage(parsed.usage)) {
+                  if (wantsUsageTrailer) {
+                    // Real usage may still follow; decide at [DONE] / end of stream.
+                    pendingUsageEstimate = true;
+                  } else {
+                    const estimated = estimateUsage(body, totalContentLength, FORMATS.OPENAI);
+                    estimatedUsage = estimated;
+                    parsed.usage = filterUsageForFormat(estimated, FORMATS.OPENAI);
+                    output = `data: ${JSON.stringify(parsed)}\n`;
+                    injectedUsage = true;
+                  }
+                }
+                if (!injectedUsage && (idFixed || fieldsInjected || toolCallIdFixed || toolNameRestored)) {
+                  output = `data: ${JSON.stringify(parsed)}\n`;
+                  injectedUsage = true;
+                }
               }
             } catch {
               // Skip non-JSON data lines silently — don't forward garbage to clients.
@@ -533,7 +587,9 @@ export function createSSEStream(options = {}) {
             if (state.finishReason && isFinishChunk && !hasValidUsage(item.usage) && totalContentLength > 0) {
               const estimated = estimateUsage(body, totalContentLength, sourceFormat);
               item.usage = filterUsageForFormat(estimated, sourceFormat); // Filter + already has buffer
-              state.usage = estimated;
+              // Same rule as the passthrough path: the estimate is a fallback,
+              // not something to merge with the provider's own usage.
+              estimatedUsage = estimated;
             } else if (state.finishReason && isFinishChunk && state.usage) {
               // Add buffer and filter usage for client (but keep original in state.usage for logging)
               const buffered = addBufferToUsage(state.usage);
@@ -601,6 +657,7 @@ export function createSSEStream(options = {}) {
           // Without it they can hang until timeout and trigger failover.
           // Gemini-family clients (Antigravity, Vertex, Gemini) reject this sentinel with 400 syntax errors.
           const isGeminiFamily = provider === "antigravity" || provider === "gemini" || provider === "vertex" || provider === "google-ai-plan";
+          emitPendingUsageEstimate(controller);
           if (!streamDoneSent && !isGeminiFamily) {
             const doneOutput = "data: [DONE]\n\n";
             reqLogger?.appendConvertedChunk?.(doneOutput);

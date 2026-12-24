@@ -156,12 +156,15 @@ export function formatDoneLine({ usage, latency, aborted, partialBytes = 0 }) {
     inStr += ` (CACHE ${parts.join(" ")})`;
   }
   const usageStr = `${inStr} · OUT ${outTok}`;
-  if (!aborted) return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${usageStr}`;
+  // Same marker as logUsage(): a count we guessed must not read like a
+  // measured one.
+  const estimatedStr = u.estimated ? " (estimated)" : "";
+  if (!aborted) return `DONE ${latency?.total ?? 0}ms${ttftStr} · ${usageStr}${estimatedStr}`;
   // Interrupted: name the reason, and report what was recovered — either the
   // estimated tokens of the partial turn or, when nothing was forwarded yet,
   // how many bytes of it there were.
   const recovered = inTok || outTok ? usageStr : partialBytes > 0 ? `partial ${partialBytes}B` : "no usage";
-  return `DONE ${latency?.total ?? 0}ms${ttftStr} · ABORTED (${aborted}) · ${recovered}`;
+  return `DONE ${latency?.total ?? 0}ms${ttftStr} · ABORTED (${aborted}) · ${recovered}${inTok || outTok ? estimatedStr : ""}`;
 }
 
 export function saveUsageStats({ provider, model, tokens, connectionId, apiKey, endpoint, label = "USAGE", silent = false, ttft = 0, totalLatency = 0 }) {

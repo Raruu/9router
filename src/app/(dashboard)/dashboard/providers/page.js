@@ -689,7 +689,7 @@ function ProviderCard({ providerId, provider, stats, authType, onToggle }) {
 
   return (
     <div className="group relative min-w-0">
-      <Link href={`/dashboard/providers/${providerId}`} className="block">
+      <Link href={`/dashboard/providers/${providerId}`} className="block h-full">
       <Card
         padding="xs"
         className={`h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}
@@ -806,7 +806,7 @@ function ApiKeyProviderCard({
 
   return (
     <div className="group relative min-w-0">
-      <Link href={`/dashboard/providers/${providerId}`} className="block">
+      <Link href={`/dashboard/providers/${providerId}`} className="block h-full">
       <Card
         padding="xs"
         className={`relative h-full hover:bg-black/[0.01] dark:hover:bg-white/[0.01] transition-colors cursor-pointer ${allDisabled ? "opacity-50" : ""}`}
