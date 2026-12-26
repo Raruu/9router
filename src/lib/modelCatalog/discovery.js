@@ -26,6 +26,7 @@ import { installCodeBuddyMetadataSource } from "open-sse/providers/codebuddyMeta
 import { getCapabilitiesForModel } from "open-sse/providers/capabilities.js";
 import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import codexProvider from "open-sse/providers/registry/codex.js";
+import { DEFAULT_OPENROUTER_MAX_OUTPUT_CAP, clampOpenRouterMaxOutput } from "./openRouterMaxOutput.js";
 
 /**
  * Fill in what the provider omitted, in the field names the pickers already read.
@@ -628,7 +629,8 @@ function nonChatKind(model, id) {
   return null;
 }
 
-function normalizeCatalog(provider, rows) {
+function normalizeCatalog(provider, rows, options = {}) {
+  const maxOutputCap = options.maxOutputCap ?? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP;
   const known = new Map(getModelsByProviderId(provider).map((m) => [m.id, m]));
   const models = new Map();
   for (const row of rows) {
@@ -659,6 +661,7 @@ function normalizeCatalog(provider, rows) {
     model.isReasoning ??= m.supportsThinking ?? m.supportsReasoning;
     model.contextLength ??= m.context_length ?? m.context_window ?? m.maxInputTokens ?? m.limit?.context;
     model.maxOutputTokens ??= m.max_output_tokens ?? m.top_provider?.max_completion_tokens ?? m.limit?.output;
+    if (provider === "openrouter") model.maxOutputTokens = clampOpenRouterMaxOutput(model.maxOutputTokens, maxOutputCap);
     if (typeof model.isVL !== "boolean") delete model.isVL;
     if (typeof model.isReasoning !== "boolean") delete model.isReasoning;
     if (!Number.isFinite(model.contextLength) || model.contextLength <= 0) delete model.contextLength;
@@ -700,7 +703,7 @@ async function requestModels(conn, config) {
   return { models: conn.provider === "api-airforce" ? FILTERS["airforce-free"](models) : models };
 }
 
-export async function discoverConnectionModels(conn) {
+export async function discoverConnectionModels(conn, options = {}) {
   const entry = Object.hasOwn(PROVIDER_MODELS_CONFIG, conn.provider) && PROVIDER_MODELS_CONFIG[conn.provider];
   const config = typeof entry === "function" ? entry(conn) : entry;
   if (!config) {
@@ -712,7 +715,7 @@ export async function discoverConnectionModels(conn) {
     if (refreshed.accessToken && refreshed.accessToken !== conn.accessToken) result = await requestModels(refreshed, config);
   }
   if (result.error) return result;
-  const rawModels = normalizeCatalog(conn.provider, result.models || []);
+  const rawModels = normalizeCatalog(conn.provider, result.models || [], options);
   const models = withModelCapabilities(conn.provider, rawModels);
   return { models, rawModels, warning: result.warning, routable: result.routable, metadata: result.metadata };
 }

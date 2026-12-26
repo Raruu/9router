@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button, CardSkeleton, ConfirmModal, Select, Toggle } from "@/shared/components";
+import { Button, CardSkeleton, ConfirmModal, Input, Select, Toggle } from "@/shared/components";
 import { useNotificationStore } from "@/store/notificationStore";
+import { DEFAULT_OPENROUTER_MAX_OUTPUT_CAP } from "@/lib/modelCatalog/openRouterMaxOutput.js";
 import CatalogSection from "./components/CatalogSection";
 import CatalogPreviewDialog from "./components/CatalogPreviewDialog";
 import UserCatalogDialog from "./components/UserCatalogDialog";
@@ -67,6 +68,7 @@ export default function ModelCatalogPage() {
   const [providerNodes, setProviderNodes] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState("");
+  const [openRouterCapDraft, setOpenRouterCapDraft] = useState("");
   const [capability, setCapability] = useState("all");
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -90,6 +92,7 @@ export default function ModelCatalogPage() {
         requestJson("/api/provider-nodes").then((res) => res.nodes || []).catch(() => []),
       ]);
       setCatalog(data);
+      setOpenRouterCapDraft(String(data.openRouterMaxOutputCap ?? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP));
       setProviderNodes(nodes);
     } catch (error) {
       notify.error(error.message || "Failed to load model catalog");
@@ -150,6 +153,39 @@ export default function ModelCatalogPage() {
       notify.success(value ? "Output clamp enabled" : "Output clamp disabled");
     } catch (error) {
       setCatalog((current) => ({ ...current, clampMaxOutput: previous }));
+      notify.error(error.message);
+    } finally {
+      setBusy("");
+    }
+  };
+
+  const saveOpenRouterCap = async () => {
+    const raw = String(openRouterCapDraft ?? "").trim();
+    const value = raw === "" ? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP : Number(raw);
+    const previous = catalog.openRouterMaxOutputCap ?? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP;
+    if (!Number.isInteger(value) || value < 0) {
+      notify.error("OpenRouter max output cap must be a whole number (0 disables)");
+      setOpenRouterCapDraft(String(previous));
+      return;
+    }
+    if (value === previous) {
+      setOpenRouterCapDraft(String(value));
+      return;
+    }
+    setCatalog((current) => ({ ...current, openRouterMaxOutputCap: value }));
+    setBusy("openrouter-cap");
+    try {
+      await requestJson("/api/models/catalog/openrouter-max-output", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ openRouterMaxOutputCap: value }),
+      });
+      invalidateModelCapabilities();
+      notify.success(value === 0 ? "OpenRouter max output clamp disabled" : `OpenRouter max output capped at ${value}`);
+      await load();
+    } catch (error) {
+      setCatalog((current) => ({ ...current, openRouterMaxOutputCap: previous }));
+      setOpenRouterCapDraft(String(previous));
       notify.error(error.message);
     } finally {
       setBusy("");
@@ -335,6 +371,29 @@ export default function ModelCatalogPage() {
             disabled={busy === "clamp"}
             aria-label="Clamp output to Max output"
           />
+        </div>
+        <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-4">
+          <div className="flex-1 min-w-0">
+            <p className="text-sm font-medium">OpenRouter max output cap</p>
+            <p className="text-xs text-text-muted mt-0.5">When fetching OpenRouter models, cap each model&apos;s Max output at this many tokens. Default 131072 (131K). Set 0 to disable.</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Input
+              type="number"
+              min={0}
+              step={1024}
+              value={openRouterCapDraft}
+              onChange={(event) => setOpenRouterCapDraft(event.target.value)}
+              onBlur={saveOpenRouterCap}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") event.currentTarget.blur();
+              }}
+              disabled={busy === "openrouter-cap"}
+              aria-label="OpenRouter max output cap"
+              inputClassName="w-36"
+            />
+            <span className="text-xs text-text-muted">tokens</span>
+          </div>
         </div>
         <div className="border-t border-border-subtle pt-3 flex items-center justify-between gap-4">
           <div className="flex-1 min-w-0">

@@ -5,6 +5,7 @@
 // stale or missing file just means those tables keep deciding on their own.
 
 import { getProviderConnections, listCatalogProviders, readProviderCatalogs, saveProviderCatalog } from "@/lib/db/repos/connectionsRepo.js";
+import { getSettings } from "@/lib/db/repos/settingsRepo.js";
 import { selectCatalogAccount, supportsLiveCatalog } from "@/shared/utils/selectableModels";
 import fs from "node:fs";
 import path from "node:path";
@@ -337,7 +338,10 @@ async function refreshProvider(provider) {
   if (!conn) return { models: [], unavailable: true, warning: "No available account for model sync." };
   const { discoverConnectionModels } = await import("./discovery.js");
   pool.lastFailed.set(provider, conn.id);
-  const result = await discoverConnectionModels(conn);
+  const options = provider === "openrouter"
+    ? { maxOutputCap: (await getSettings()).modelCatalogOpenRouterMaxOutputCap }
+    : {};
+  const result = await discoverConnectionModels(conn, options);
   if (!result.models?.length || result.warning) return result;
   const entry = { provider, models: result.models, syncedAt: Date.now() };
   if (Array.isArray(result.rawModels) && result.rawModels.length) entry.rawModels = result.rawModels;

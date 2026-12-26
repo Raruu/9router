@@ -1,4 +1,5 @@
 import { sanitizeCapabilities, sanitizePricing } from "./validation.js";
+import { DEFAULT_OPENROUTER_MAX_OUTPUT_CAP, clampOpenRouterMaxOutput } from "./openRouterMaxOutput.js";
 
 const PRICE_FIELDS = {
   prompt: "input",
@@ -18,7 +19,7 @@ function usdPerMillion(value) {
   return Number.isFinite(parsed) && parsed >= 0 ? parsed * 1_000_000 : undefined;
 }
 
-function normalizeCapabilities(model) {
+function normalizeCapabilities(model, maxOutputCap = DEFAULT_OPENROUTER_MAX_OUTPUT_CAP) {
   const input = model?.architecture?.input_modalities;
   const output = model?.architecture?.output_modalities;
   const params = model?.supported_parameters;
@@ -52,7 +53,7 @@ function normalizeCapabilities(model) {
   }
 
   const contextWindow = Number(model?.context_length);
-  const maxOutput = Number(model?.top_provider?.max_completion_tokens);
+  const maxOutput = clampOpenRouterMaxOutput(Number(model?.top_provider?.max_completion_tokens), maxOutputCap);
   if (contextWindow > 0) caps.contextWindow = contextWindow;
   if (maxOutput > 0) caps.maxOutput = maxOutput;
   return sanitizeCapabilities(caps);
@@ -83,12 +84,12 @@ function normalizePricing(model) {
   return sanitizePricing(pricing);
 }
 
-function mergeCapabilities(entries) {
+function mergeCapabilities(entries, maxOutputCap = DEFAULT_OPENROUTER_MAX_OUTPUT_CAP) {
   const merged = {};
   const levels = new Set();
   let canDisable;
   for (const entry of entries) {
-    for (const [key, value] of Object.entries(normalizeCapabilities(entry))) {
+    for (const [key, value] of Object.entries(normalizeCapabilities(entry, maxOutputCap))) {
       if (key === "thinkingLevels") {
         for (const level of value) levels.add(level);
       } else if (key === "thinkingCanDisable") {
@@ -105,7 +106,8 @@ function mergeCapabilities(entries) {
   return merged;
 }
 
-export function normalizeOpenRouterModels(payload, fetchedAt = new Date().toISOString()) {
+export function normalizeOpenRouterModels(payload, fetchedAt = new Date().toISOString(), options = {}) {
+  const maxOutputCap = options.maxOutputCap ?? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP;
   const models = Array.isArray(payload) ? payload : payload?.data;
   if (!Array.isArray(models)) throw new Error("Invalid OpenRouter model catalog");
 
@@ -124,7 +126,7 @@ export function normalizeOpenRouterModels(payload, fetchedAt = new Date().toISOS
     const selected = base || variants[0];
     // The unsuffixed offering is authoritative. Variant capabilities can differ
     // (for example :free or :batch), so only merge variants when no base exists.
-    const capabilities = base ? normalizeCapabilities(base) : mergeCapabilities(variants);
+    const capabilities = base ? normalizeCapabilities(base, maxOutputCap) : mergeCapabilities(variants, maxOutputCap);
     if (!base) {
       delete capabilities.contextWindow;
       delete capabilities.maxOutput;

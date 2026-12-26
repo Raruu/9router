@@ -1,6 +1,7 @@
 import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { DEFAULT_MODEL_CATALOG_PRIORITY, MODEL_CATALOG_PRIORITIES } from "../../modelCatalog/validation.js";
+import { DEFAULT_OPENROUTER_MAX_OUTPUT_CAP, isValidOpenRouterMaxOutputCap } from "../../modelCatalog/openRouterMaxOutput.js";
 import { CONSOLE_LOG_LIMITS } from "../../../shared/utils/consoleLogLimits.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
@@ -115,6 +116,9 @@ export const DEFAULT_SETTINGS = {
   // that leave `clampMaxOutput` on inherit lower a client-sent output cap to
   // the model's explicit Max output. A rule's own true/false overrides it.
   modelCatalogClampMaxOutput: false,
+  // Cap applied to OpenRouter-reported max output when OpenRouter models are
+  // fetched. 0 disables clamping; values below the cap are left untouched.
+  modelCatalogOpenRouterMaxOutputCap: DEFAULT_OPENROUTER_MAX_OUTPUT_CAP,
   // When on, usage/cost resolves pricing through the Model Catalog order
   // (user rules > OpenRouter > hardcoded) and ignores the per-model overrides
   // edited on the Pricing page whenever the catalog resolves a price. Off keeps
@@ -188,6 +192,11 @@ export async function updateSettings(updates) {
   if (Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogClampMaxOutput")) {
     if (typeof updates.modelCatalogClampMaxOutput !== "boolean") throw new Error("Invalid model catalog clamp setting");
   }
+  if (Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogOpenRouterMaxOutputCap")) {
+    if (!isValidOpenRouterMaxOutputCap(updates.modelCatalogOpenRouterMaxOutputCap)) {
+      throw new Error("Invalid OpenRouter max output cap");
+    }
+  }
   if (Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogEnforcePricing")) {
     if (typeof updates.modelCatalogEnforcePricing !== "boolean") throw new Error("Invalid model catalog pricing enforce setting");
   }
@@ -215,6 +224,7 @@ export async function updateSettings(updates) {
   if (
     Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogPriority")
     || Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogClampMaxOutput")
+    || Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogOpenRouterMaxOutputCap")
     || Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogEnforcePricing")
   ) {
     const { refreshModelCatalogRuntime } = await import("../../modelCatalog/runtime.js");
