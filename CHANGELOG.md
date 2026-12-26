@@ -1,3 +1,11 @@
+# v0.6.5-2 (2026-12-26)
+
+## Features
+- **Model catalog**: OpenRouter model fetches now cap reported Max output at a configurable limit (default 131072 / 131K; set 0 to disable). OpenRouter reports generic ceilings such as 943718 for 1M-context models; the cap applies to both the Model Catalog OpenRouter fetch and the live provider catalog, and existing cached OpenRouter values are clamped on read. User-defined catalog rules are unchanged.
+
+## Fixes
+- **Endpoint**: the Tunnel URL field and copy button stay visible while the tunnel is checking, reconnecting, loading, or showing an error, instead of disappearing behind the status message.
+
 # v0.6.5-1 (2026-12-24)
 
 Merged upstream v0.6.5 into the fork. This section includes the upstream release notes (v0.6.5) and the fork-side merge work.
