@@ -77,6 +77,13 @@ const RETRY_STATUS_MODE_OPTIONS = [
   { value: RETRY_STATUS_EXCEPT, label: "All except these" },
 ];
 
+const IMAGE_HISTORY_OPTIONS = [
+  { value: "all", label: "All images (default)" },
+  { value: "latest", label: "Latest image only" },
+  { value: "max-size", label: "Fit to max size (drop oldest images)" },
+];
+const IMAGE_HISTORY_DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+
 function parseRetryTries(raw) {
   if (raw === "" || raw == null) return null;
   const n = Number(raw);
@@ -114,6 +121,16 @@ function parseTimeoutSec(raw) {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < TIMEOUT_MIN_SEC) return undefined;
   return Math.min(TIMEOUT_MAX_SEC, Math.max(TIMEOUT_MIN_SEC, Math.round(n))) * 1000;
+}
+
+// Empty means "use the default" (null); invalid text returns undefined so the
+// caller can keep the user's draft without saving. Valid values are whole MB
+// bounds converted to bytes.
+function parseImageHistoryMaxMb(raw) {
+  if (raw === "" || raw == null) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.max(1, Math.round(n * 1024 * 1024));
 }
 
 function sleep(ms) {
@@ -169,6 +186,8 @@ export default function ProviderDetailPage() {
   const [thinkingMode, setThinkingMode] = useState("auto");
   const [timeoutInputs, setTimeoutInputs] = useState({ connect: "", firstChunk: "", stall: "", imageJob: "" });
   const [retryCfg, setRetryCfg] = useState({ enabled: false, tries: "", maxBackoffSeconds: "", mode: RETRY_MODE_MEMBER, statusMode: RETRY_STATUS_ALL, statusList: "" });
+  const [imageHistoryMode, setImageHistoryMode] = useState("all");
+  const [imageHistoryMaxMb, setImageHistoryMaxMb] = useState("");
   const [autoPing, setAutoPing] = useState({ enabled: false, connections: {}, schedules: {} });
   const [scheduleConnection, setScheduleConnection] = useState(null);
   const [suggestedModels, setSuggestedModels] = useState([]);
@@ -463,6 +482,13 @@ export default function ProviderDetailPage() {
           : retryCfgRaw.statusMode === RETRY_STATUS_EXCEPT ? RETRY_STATUS_EXCEPT : RETRY_STATUS_ALL,
         statusList: formatRetryStatusList(retryCfgRaw.statusList),
       });
+      const imageHistoryRaw = (settingsData.providerImageHistory || {})[providerId] || {};
+      setImageHistoryMode(IMAGE_HISTORY_OPTIONS.some((option) => option.value === imageHistoryRaw.mode) ? imageHistoryRaw.mode : "all");
+      setImageHistoryMaxMb(
+        Number.isFinite(imageHistoryRaw.maxBytes)
+          ? String(Math.max(1, Math.round((imageHistoryRaw.maxBytes / (1024 * 1024)) * 10) / 10))
+          : ""
+      );
       const autoPingSettingsKey = AUTO_PING_SETTINGS_KEYS[providerId];
       const apCfg = autoPingSettingsKey ? settingsData[autoPingSettingsKey] || {} : {};
       setAutoPing({ enabled: apCfg.enabled === true, connections: apCfg.connections || {}, schedules: apCfg.schedules || {} });
@@ -719,6 +745,66 @@ export default function ProviderDetailPage() {
     const tries = parseRetryTries(retryCfg.tries) ?? RETRY_DEFAULT_TRIES;
     const maxBackoffSeconds = parseRetryBackoffSec(retryCfg.maxBackoffSeconds) ?? RETRY_DEFAULT_BACKOFF_SEC;
     saveProviderRetries({ enabled: true, tries, maxBackoffSeconds, mode: retryCfg.mode, statusMode: retryCfg.statusMode, statusList: raw });
+  };
+
+  const saveImageHistory = async (mode, maxBytes) => {
+    try {
+      const settingsRes = await fetch("/api/settings", { cache: "no-store" });
+      const settingsData = settingsRes.ok ? await settingsRes.json() : {};
+      const current = settingsData.providerImageHistory || {};
+      const updated = { ...current };
+      if (mode === "all") {
+        delete updated[providerId];
+      } else if (mode === "max-size") {
+        updated[providerId] = { mode, maxBytes };
+      } else {
+        updated[providerId] = { mode };
+      }
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerImageHistory: updated }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save image history setting");
+      }
+    } catch (error) {
+      console.log("Error saving image history setting:", error);
+      throw error;
+    }
+  };
+
+  const handleImageHistoryModeChange = async (mode) => {
+    const previousMode = imageHistoryMode;
+    const previousMax = imageHistoryMaxMb;
+    setImageHistoryMode(mode);
+    try {
+      if (mode === "max-size") {
+        const parsed = parseImageHistoryMaxMb(imageHistoryMaxMb);
+        const maxBytes = parsed ?? IMAGE_HISTORY_DEFAULT_MAX_BYTES;
+        if (parsed === undefined) {
+          setImageHistoryMaxMb(String(maxBytes / (1024 * 1024)));
+        }
+        await saveImageHistory(mode, maxBytes);
+      } else {
+        await saveImageHistory(mode);
+      }
+    } catch (error) {
+      setImageHistoryMode(previousMode);
+      setImageHistoryMaxMb(previousMax);
+    }
+  };
+
+  const handleImageHistoryMaxMbChange = async (raw) => {
+    setImageHistoryMaxMb(raw);
+    const bytes = parseImageHistoryMaxMb(raw);
+    if (bytes === null || bytes === undefined) return;
+    try {
+      await saveImageHistory("max-size", bytes);
+    } catch {
+      // Keep the typed value visible; the next valid edit retries the save.
+    }
   };
 
   const saveAutoPing = async (next) => {
@@ -2664,6 +2750,48 @@ export default function ProviderDetailPage() {
                 />
               )}
             </>
+          )}
+        </div>
+      </Card>
+
+      {/* Request history images */}
+      <Card>
+        <div className="mb-3 flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">Request History</h2>
+          <p className="text-sm text-text-muted">
+            Control older images resent in conversation history. Claude clients resend the whole history on every turn,
+            so old base64 images can push the request above an upstream body limit. Applies to this provider only.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-start gap-4">
+          <Select
+            label="Image history"
+            value={imageHistoryMode}
+            onChange={(e) => handleImageHistoryModeChange(e.target.value)}
+            options={IMAGE_HISTORY_OPTIONS}
+            className="min-w-64"
+            selectClassName="min-w-72"
+            hint={imageHistoryMode === "all"
+              ? "Keep every image in the conversation."
+              : imageHistoryMode === "latest"
+                ? "Keep only the newest image and replace older ones with a text placeholder."
+                : "Drop images from oldest to newest until the serialized request fits the size below. The newest image is always kept."}
+          />
+          {imageHistoryMode === "max-size" && (
+            <Input
+              label="Max request size (MB)"
+              type="number"
+              min={1}
+              step={1}
+              placeholder={`Default: ${IMAGE_HISTORY_DEFAULT_MAX_BYTES / (1024 * 1024)}`}
+              value={imageHistoryMaxMb}
+              onChange={(e) => handleImageHistoryMaxMbChange(e.target.value)}
+              onBlur={() => {
+                if (parseImageHistoryMaxMb(imageHistoryMaxMb) === undefined) setImageHistoryMaxMb("");
+              }}
+              className="w-44"
+              hint="Measured on the JSON body before translation. Set it slightly below the provider's hard limit."
+            />
           )}
         </div>
       </Card>

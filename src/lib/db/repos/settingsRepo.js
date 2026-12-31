@@ -2,6 +2,7 @@ import { getAdapter } from "../driver.js";
 import { parseJson, stringifyJson } from "../helpers/jsonCol.js";
 import { DEFAULT_MODEL_CATALOG_PRIORITY, MODEL_CATALOG_PRIORITIES } from "../../modelCatalog/validation.js";
 import { DEFAULT_OPENROUTER_MAX_OUTPUT_CAP, isValidOpenRouterMaxOutputCap } from "../../modelCatalog/openRouterMaxOutput.js";
+import { validateProviderImageHistory } from "../../../../open-sse/config/imageHistory.js";
 import { CONSOLE_LOG_LIMITS } from "../../../shared/utils/consoleLogLimits.js";
 
 const DEFAULT_MITM_ROUTER_BASE = "http://localhost:20128";
@@ -126,6 +127,9 @@ export const DEFAULT_SETTINGS = {
   modelCatalogEnforcePricing: false,
   // Per-provider user header overrides applied at dispatch: { [providerId]: { headers: {..} } }
   providerOverrides: {},
+  // Per-provider image history policy: keep all images, only the newest, or
+  // drop old images until the request fits a byte budget. Missing = all.
+  providerImageHistory: {},
 };
 
 async function readRaw() {
@@ -199,6 +203,9 @@ export async function updateSettings(updates) {
   }
   if (Object.prototype.hasOwnProperty.call(updates || {}, "modelCatalogEnforcePricing")) {
     if (typeof updates.modelCatalogEnforcePricing !== "boolean") throw new Error("Invalid model catalog pricing enforce setting");
+  }
+  if (Object.prototype.hasOwnProperty.call(updates || {}, "providerImageHistory")) {
+    updates = { ...updates, providerImageHistory: validateProviderImageHistory(updates.providerImageHistory) };
   }
   const db = await getAdapter();
   let next;

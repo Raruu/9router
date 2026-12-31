@@ -36,6 +36,7 @@ import { compressWithHeadroom, formatHeadroomLog, formatHeadroomSizeLog, isHeadr
 import { compressWithPxpipe } from "../rtk/pxpipe.js";
 import { getCapabilitiesForModel } from "../providers/capabilities.js";
 import { stripUnsupportedModalities } from "../translator/concerns/modality.js";
+import { applyImageHistoryPolicy } from "../translator/concerns/imageHistory.js";
 import { prefetchRemoteImages } from "../translator/concerns/prefetch.js";
 import { defaultClaudeToolType, shouldDefaultClaudeToolType } from "../translator/concerns/toolCall.js";
 import { resolveSessionId } from "../utils/sessionManager.js";
@@ -57,7 +58,7 @@ export function stripContinuityFields(body) {
  * @param {object} options.credentials - Provider credentials
  * @param {string} options.sourceFormatOverride - Override detected source format (e.g. "openai-responses")
  */
-export async function handleChatCore({ body, modelInfo, credentials, accountChanged = false, log, onCredentialsRefreshed, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, responseModelOverride, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled, customPrompt, customPromptPairs, reaAllowEnabled, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, timeoutOverrides, providerOverrides, classifierDecision, signal = null }) {
+export async function handleChatCore({ body, modelInfo, credentials, accountChanged = false, log, onCredentialsRefreshed, onRequestSuccess, onDisconnect, clientRawRequest, connectionId, userAgent, apiKey, responseModelOverride, ccFilterNaming, rtkEnabled, headroomEnabled, headroomUrl, headroomCompressUserMessages, headroomTimeoutMs, cavemanEnabled, cavemanLevel, ponytailEnabled, ponytailLevel, customPromptEnabled, customPrompt, customPromptPairs, reaAllowEnabled, pxpipeEnabled, pxpipeMinChars, pxpipeTimeoutMs, pxpipeTransform, onPxpipeEvent, sourceFormatOverride, providerThinking, timeoutOverrides, providerOverrides, imageHistoryPolicy, classifierDecision, signal = null }) {
   const { provider, model } = modelInfo;
 
   // The client is gone before any work started: nothing downstream can matter.
@@ -201,6 +202,21 @@ export async function handleChatCore({ body, modelInfo, credentials, accountChan
       const n = await prefetchRemoteImages(body, sourceFormat, targetFormat, { signal });
       if (n > 0) log?.debug?.("MODALITY", `prefetched ${n} remote image(s) for ${targetFormat}`);
     } catch (e) { log?.warn?.("MODALITY", `image prefetch failed: ${e.message}`); }
+  }
+
+  // Per-provider image-history policy: drop old images (or enough images to fit
+  // a request-size budget) after remote images were materialized, so the size
+  // estimate covers the bytes that will actually be sent. The newest image is
+  // never dropped. This runs for passthrough too.
+  if (imageHistoryPolicy) {
+    const imageHistory = applyImageHistoryPolicy(body, sourceFormat, imageHistoryPolicy);
+    if (imageHistory.changed) {
+      body = imageHistory.body;
+      log?.debug?.("MODALITY", `image history ${imageHistory.mode}: dropped ${imageHistory.dropped} of ${imageHistory.dropped + imageHistory.remaining} image(s) for ${displayProvider}/${model}`);
+    }
+    if (imageHistory.exceeded) {
+      log?.warn?.("MODALITY", `image history ${imageHistory.mode}: newest image still exceeds the configured request size for ${displayProvider}/${model}`);
+    }
   }
 
   const reasoning = reasoningScope({ provider, model: stripThinkingSuffix(upstreamModel), connectionId, credentials,

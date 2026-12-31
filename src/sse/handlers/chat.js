@@ -517,6 +517,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
     const { active, presets } = chatSettings.customPromptConfig || {};
     const promptPreset = chatSettings.customPromptEnabled && presets?.find(p => p.name === active);
     const providerThinking = (chatSettings.providerThinking || {})[provider] || null;
+    const providerImageHistory = (chatSettings.providerImageHistory || {})[provider] || null;
     const timeoutOverrides = resolveProviderTimeouts((chatSettings.providerTimeouts || {})[provider]);
     const providerRetryConfig = comboRetryContext
       ? resolveProviderRetries((chatSettings.providerRetries || {})[provider])
@@ -563,6 +564,7 @@ async function handleSingleModelChat(body, modelStr, context, requestedModel = n
         pxpipeTransform: chatSettings.pxpipeEnabled ? await getPxpipeTransform() : null,
         onPxpipeEvent: appendPxpipeEvent,
         providerThinking,
+        imageHistoryPolicy: providerImageHistory,
         // Thinking Effort Classifier decision (profile name + level), or null.
         classifierDecision,
         // Per-provider user overrides (custom headers / connect timeout) from settings
