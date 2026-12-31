@@ -180,6 +180,7 @@ describe("MiniMax-M3 multi-transport routing", () => {
       "test-connection",
       null,
       null,
+      null,
     );
     expect(executeMock).toHaveBeenCalledTimes(1);
     const requestBody = executeMock.mock.calls[0][0].body;

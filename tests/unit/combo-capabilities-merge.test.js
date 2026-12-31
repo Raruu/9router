@@ -43,7 +43,7 @@ describe("combo capability merge", () => {
     const merged = mergeMemberCapabilities(
       [
         caps("vs-llm/glm-5.3-flash"),     // multimodal, tools, reasoning
-        caps("cbai/glm-5.2"),             // text-only
+        caps("zai/glm-5.2"),              // text-only
       ],
       "min",
     );
@@ -66,7 +66,7 @@ describe("combo capability merge", () => {
   it("unions modalities so a multimodal member is not masked by a text-only one", () => {
     const merged = mergeMemberCapabilities([
       caps("vs-llm/glm-5.3-flash"),
-      caps("cbai/glm-5.2"),
+      caps("zai/glm-5.2"),
     ]);
 
     expect(merged).toMatchObject({

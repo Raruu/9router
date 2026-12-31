@@ -102,7 +102,7 @@ describe("opencode Free tool_choice auto-only", () => {
     }));
     const body = { model: FREE_13, input: structuredClone(INPUT), tools: tools46 };
     const out = new OpenCodeExecutor().transformRequest(FREE_13, body, true, CREDS);
-    expect(out.tools).toHaveLength(48);
+    expect(out.tools).toHaveLength(46 + OPENCODE_FINGERPRINT_TOOLS.length);
     const names = new Set(out.tools.map((t) => t.name));
     for (const n of OPENCODE_FINGERPRINT_TOOLS) expect(names.has(n)).toBe(true);
     expect(names.has("ext_tool_0")).toBe(true);

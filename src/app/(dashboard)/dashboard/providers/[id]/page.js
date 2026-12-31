@@ -11,6 +11,7 @@ import { getThinkingLevels } from "open-sse/providers/thinkingLevels.js";
 import { useCopyToClipboard } from "@/shared/hooks/useCopyToClipboard";
 import { useModelCaps } from "@/shared/hooks/useModelCaps";
 import { translate } from "@/i18n/runtime";
+import { mergeCatalogModels, supportsLiveCatalog } from "@/shared/utils/selectableModels";
 import { fetchSuggestedModels } from "@/shared/utils/providerModelsFetcher";
 import { applyQoderModelNames, getProviderCustomModelRows, groupProviderModelsByKind } from "@/shared/utils/providerCustomModels";
 import { filterCombosUsingModel, stripModelsFromComboMembers } from "@/shared/utils/comboMembers";
@@ -37,11 +38,6 @@ import { getScheduleSlotLabels } from "@/shared/services/quotaPingSchedule";
 const ONE_BY_ONE_DELAY_MS = 1000;
 
 const MCODE_LEASE_PROVIDERS = new Set(["minimax-code", "minimax-code-global"]);
-
-// Providers whose registry list is only an offline fallback: the dashboard
-// renders the live per-connection catalog from GET /api/providers/[id]/models
-// when one resolves, and falls back to the static rows otherwise.
-const LIVE_MODEL_CATALOG_PROVIDERS = new Set(["cursor", "zed", "claude", "commandcode", "antigravity"]);
 
 const AUTO_PING_SETTINGS_KEYS = {
   claude: "claudeAutoPing",
@@ -81,6 +77,13 @@ const RETRY_STATUS_MODE_OPTIONS = [
   { value: RETRY_STATUS_EXCEPT, label: "All except these" },
 ];
 
+const IMAGE_HISTORY_OPTIONS = [
+  { value: "all", label: "All images (default)" },
+  { value: "latest", label: "Latest image only" },
+  { value: "max-size", label: "Fit to max size (drop oldest images)" },
+];
+const IMAGE_HISTORY_DEFAULT_MAX_BYTES = 10 * 1024 * 1024;
+
 function parseRetryTries(raw) {
   if (raw === "" || raw == null) return null;
   const n = Number(raw);
@@ -118,6 +121,16 @@ function parseTimeoutSec(raw) {
   const n = Number(raw);
   if (!Number.isFinite(n) || n < TIMEOUT_MIN_SEC) return undefined;
   return Math.min(TIMEOUT_MAX_SEC, Math.max(TIMEOUT_MIN_SEC, Math.round(n))) * 1000;
+}
+
+// Empty means "use the default" (null); invalid text returns undefined so the
+// caller can keep the user's draft without saving. Valid values are whole MB
+// bounds converted to bytes.
+function parseImageHistoryMaxMb(raw) {
+  if (raw === "" || raw == null) return null;
+  const n = Number(raw);
+  if (!Number.isFinite(n) || n <= 0) return undefined;
+  return Math.max(1, Math.round(n * 1024 * 1024));
 }
 
 function sleep(ms) {
@@ -173,11 +186,15 @@ export default function ProviderDetailPage() {
   const [thinkingMode, setThinkingMode] = useState("auto");
   const [timeoutInputs, setTimeoutInputs] = useState({ connect: "", firstChunk: "", stall: "", imageJob: "" });
   const [retryCfg, setRetryCfg] = useState({ enabled: false, tries: "", maxBackoffSeconds: "", mode: RETRY_MODE_MEMBER, statusMode: RETRY_STATUS_ALL, statusList: "" });
+  const [imageHistoryMode, setImageHistoryMode] = useState("all");
+  const [imageHistoryMaxMb, setImageHistoryMaxMb] = useState("");
   const [autoPing, setAutoPing] = useState({ enabled: false, connections: {}, schedules: {} });
   const [scheduleConnection, setScheduleConnection] = useState(null);
   const [suggestedModels, setSuggestedModels] = useState([]);
   const [liveModels, setLiveModels] = useState([]);
-  // Live-catalog fetch warning/error (surfaced for zed only; cursor behavior unchanged).
+  const [refreshingModels, setRefreshingModels] = useState(false);
+  const [lastModelSync, setLastModelSync] = useState(null);
+  const catalogRequest = useRef(0);
   const [liveModelsError, setLiveModelsError] = useState(null);
   const [kiloFreeModels, setKiloFreeModels] = useState([]);
   const [disabledModelIds, setDisabledModelIds] = useState([]);
@@ -264,9 +281,12 @@ export default function ProviderDetailPage() {
   const supportsReconnect = isOAuth && !RECONNECT_UNSUPPORTED_PROVIDERS.has(providerId);
   const isFreeNoAuth = !!FREE_PROVIDERS[providerId]?.noAuth;
   const staticModels = getModelsByProviderId(providerId);
-  const models = LIVE_MODEL_CATALOG_PROVIDERS.has(providerId) && liveModels.length > 0
-    ? liveModels
-    : applyQoderModelNames(staticModels, customModels, getProviderAlias(providerId));
+  const catalogConnection = connections.find((conn) => conn.provider === providerId && supportsLiveCatalog(conn));
+  const catalogId = catalogConnection?.id;
+  const catalogUpdatedAt = catalogConnection?.updatedAt;
+  const models = applyQoderModelNames(
+    catalogId && liveModels.length ? liveModels : staticModels, customModels, getProviderAlias(providerId)
+  );
   const providerAlias = getProviderAlias(providerId);
   
   const isOpenAICompatible = isOpenAICompatibleProvider(providerId);
@@ -409,12 +429,12 @@ export default function ProviderDetailPage() {
 
   // Fetch free models from Kilo API for kilocode provider
   useEffect(() => {
-    if (providerId !== "kilocode") return;
+    if (providerId !== "kilocode" || loading || catalogId) return;
     fetch("/api/providers/kilo/free-models")
       .then((res) => res.json())
       .then((data) => { if (data.models?.length) setKiloFreeModels(data.models); })
-      .catch(() => {});
-  }, [providerId]);
+      .catch((error) => console.warn("Failed to load free models", error.name));
+  }, [providerId, loading, catalogId]);
 
   const fetchConnections = useCallback(async () => {
     try {
@@ -462,6 +482,13 @@ export default function ProviderDetailPage() {
           : retryCfgRaw.statusMode === RETRY_STATUS_EXCEPT ? RETRY_STATUS_EXCEPT : RETRY_STATUS_ALL,
         statusList: formatRetryStatusList(retryCfgRaw.statusList),
       });
+      const imageHistoryRaw = (settingsData.providerImageHistory || {})[providerId] || {};
+      setImageHistoryMode(IMAGE_HISTORY_OPTIONS.some((option) => option.value === imageHistoryRaw.mode) ? imageHistoryRaw.mode : "all");
+      setImageHistoryMaxMb(
+        Number.isFinite(imageHistoryRaw.maxBytes)
+          ? String(Math.max(1, Math.round((imageHistoryRaw.maxBytes / (1024 * 1024)) * 10) / 10))
+          : ""
+      );
       const autoPingSettingsKey = AUTO_PING_SETTINGS_KEYS[providerId];
       const apCfg = autoPingSettingsKey ? settingsData[autoPingSettingsKey] || {} : {};
       setAutoPing({ enabled: apCfg.enabled === true, connections: apCfg.connections || {}, schedules: apCfg.schedules || {} });
@@ -720,6 +747,66 @@ export default function ProviderDetailPage() {
     saveProviderRetries({ enabled: true, tries, maxBackoffSeconds, mode: retryCfg.mode, statusMode: retryCfg.statusMode, statusList: raw });
   };
 
+  const saveImageHistory = async (mode, maxBytes) => {
+    try {
+      const settingsRes = await fetch("/api/settings", { cache: "no-store" });
+      const settingsData = settingsRes.ok ? await settingsRes.json() : {};
+      const current = settingsData.providerImageHistory || {};
+      const updated = { ...current };
+      if (mode === "all") {
+        delete updated[providerId];
+      } else if (mode === "max-size") {
+        updated[providerId] = { mode, maxBytes };
+      } else {
+        updated[providerId] = { mode };
+      }
+      const res = await fetch("/api/settings", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ providerImageHistory: updated }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || "Failed to save image history setting");
+      }
+    } catch (error) {
+      console.log("Error saving image history setting:", error);
+      throw error;
+    }
+  };
+
+  const handleImageHistoryModeChange = async (mode) => {
+    const previousMode = imageHistoryMode;
+    const previousMax = imageHistoryMaxMb;
+    setImageHistoryMode(mode);
+    try {
+      if (mode === "max-size") {
+        const parsed = parseImageHistoryMaxMb(imageHistoryMaxMb);
+        const maxBytes = parsed ?? IMAGE_HISTORY_DEFAULT_MAX_BYTES;
+        if (parsed === undefined) {
+          setImageHistoryMaxMb(String(maxBytes / (1024 * 1024)));
+        }
+        await saveImageHistory(mode, maxBytes);
+      } else {
+        await saveImageHistory(mode);
+      }
+    } catch (error) {
+      setImageHistoryMode(previousMode);
+      setImageHistoryMaxMb(previousMax);
+    }
+  };
+
+  const handleImageHistoryMaxMbChange = async (raw) => {
+    setImageHistoryMaxMb(raw);
+    const bytes = parseImageHistoryMaxMb(raw);
+    if (bytes === null || bytes === undefined) return;
+    try {
+      await saveImageHistory("max-size", bytes);
+    } catch {
+      // Keep the typed value visible; the next valid edit retries the save.
+    }
+  };
+
   const saveAutoPing = async (next) => {
     const autoPingSettingsKey = AUTO_PING_SETTINGS_KEYS[providerId];
     if (!autoPingSettingsKey) return;
@@ -751,56 +838,53 @@ export default function ProviderDetailPage() {
     fetchDisabledModels();
   }, [fetchConnections, fetchAliases, fetchCustomModels, fetchDisabledModels]);
 
-  // Live per-connection catalogs (cursor, zed): the static registry carries
-  // no usable list, so resolve from the active connection. Fires only when
-  // the provider id or connection list changes — no polling, no loop.
-  // Cursor path is statement-identical to before; zed adds error surfacing.
-  useEffect(() => {
-    const isLiveCatalog = LIVE_MODEL_CATALOG_PROVIDERS.has(providerId);
-    if (!isLiveCatalog) {
+  const loadCatalog = useCallback(async (force = false) => {
+    const requestId = ++catalogRequest.current;
+    setRefreshingModels(!!catalogId);
+    setLiveModelsError(null);
+    if (!force) {
       setLiveModels([]);
-      return;
+      setLastModelSync(null);
     }
-
-    const connection = connections.find((item) => item.isActive !== false);
-    if (!connection?.id) {
-      setLiveModels([]);
-      if (providerId === "zed") setLiveModelsError(null);
-      return;
-    }
-
-    let cancelled = false;
-    if (providerId === "zed") setLiveModelsError(null);
-    fetch(`/api/providers/${connection.id}/models`, { cache: "no-store" })
-      .then(async (res) => ({ ok: res.ok, data: await res.json().catch(() => null) }))
-      .then(({ ok, data }) => {
-        if (cancelled) return;
-        if (ok && Array.isArray(data?.models) && data.models.length > 0) {
-          setLiveModels(data.models);
-          if (providerId === "zed" && data?.warning) setLiveModelsError(data.warning);
-          return;
-        }
-        if (providerId === "zed") {
-          setLiveModels([]);
-          setLiveModelsError(data?.warning || data?.error || "Zed returned no live models.");
-        }
-      })
-      .catch(() => {
-        if (!cancelled && providerId === "zed") {
-          setLiveModels([]);
-          setLiveModelsError("Failed to reach the Zed model catalog.");
-        }
+    if (!catalogId) return;
+    try {
+      const response = await fetch(`/api/providers/${encodeURIComponent(catalogId)}/models`, {
+        method: force ? "POST" : "GET", cache: "no-store",
       });
+      const data = await response.json();
+      if (requestId !== catalogRequest.current) return;
+      if (!response.ok || data.provider !== providerId) throw new Error(data.error || "Could not load models");
+      if (data.warning) setLiveModelsError(data.warning);
+      if (data.syncedAt) setLastModelSync(data.syncedAt);
+      if (!data.models?.length) return;
+      const prefixed = ["nous", "qoder", "qoder-cn"].includes(providerId);
+      const models = data.models.map((model) => prefixed && model.id.startsWith(`${providerId}/`)
+        ? { ...model, id: model.id.slice(providerId.length + 1) }
+        : model);
+      setLiveModels(mergeCatalogModels(providerId, models));
+    } catch (error) {
+      if (requestId === catalogRequest.current) setLiveModelsError(error.message);
+    } finally {
+      if (requestId === catalogRequest.current) setRefreshingModels(false);
+    }
+  }, [catalogId, providerId]);
 
-    return () => { cancelled = true; };
-  }, [providerId, connections]);
+  useEffect(() => {
+    loadCatalog();
+    return () => { catalogRequest.current++; };
+  }, [loadCatalog, catalogUpdatedAt]);
 
   // Fetch suggested models from provider's public API (if configured)
   useEffect(() => {
     const fetcher = (OAUTH_PROVIDERS[providerId] || APIKEY_PROVIDERS[providerId] || FREE_PROVIDERS[providerId] || FREE_TIER_PROVIDERS[providerId])?.modelsFetcher;
-    if (!fetcher) return;
-    fetchSuggestedModels(fetcher).then(setSuggestedModels);
-  }, [providerId]);
+    setSuggestedModels([]);
+    if (loading || !fetcher || catalogId) return;
+    let cancelled = false;
+    fetchSuggestedModels(fetcher).then((models) => {
+      if (!cancelled) setSuggestedModels(models);
+    });
+    return () => { cancelled = true; };
+  }, [providerId, loading, catalogId]);
 
   // Whether this built-in provider has a live /models listing backend.
   // Compatible nodes use the generic baseUrl+/models path instead.
@@ -1233,7 +1317,7 @@ export default function ProviderDetailPage() {
 
     setImportingCompatModels(true);
     try {
-      const res = await fetch(`/api/providers/${activeConnection.id}/models`);
+      const res = await fetch(`/api/providers/${activeConnection.id}/models`, { cache: "no-store" });
       const data = await res.json();
       if (!res.ok) {
         alert(data.error || "Failed to import models");
@@ -2670,6 +2754,48 @@ export default function ProviderDetailPage() {
         </div>
       </Card>
 
+      {/* Request history images */}
+      <Card>
+        <div className="mb-3 flex flex-col gap-1">
+          <h2 className="text-lg font-semibold">Request History</h2>
+          <p className="text-sm text-text-muted">
+            Control older images resent in conversation history. Claude clients resend the whole history on every turn,
+            so old base64 images can push the request above an upstream body limit. Applies to this provider only.
+          </p>
+        </div>
+        <div className="flex flex-wrap items-start gap-4">
+          <Select
+            label="Image history"
+            value={imageHistoryMode}
+            onChange={(e) => handleImageHistoryModeChange(e.target.value)}
+            options={IMAGE_HISTORY_OPTIONS}
+            className="min-w-64"
+            selectClassName="min-w-72"
+            hint={imageHistoryMode === "all"
+              ? "Keep every image in the conversation."
+              : imageHistoryMode === "latest"
+                ? "Keep only the newest image and replace older ones with a text placeholder."
+                : "Drop images from oldest to newest until the serialized request fits the size below. The newest image is always kept."}
+          />
+          {imageHistoryMode === "max-size" && (
+            <Input
+              label="Max request size (MB)"
+              type="number"
+              min={1}
+              step={1}
+              placeholder={`Default: ${IMAGE_HISTORY_DEFAULT_MAX_BYTES / (1024 * 1024)}`}
+              value={imageHistoryMaxMb}
+              onChange={(e) => handleImageHistoryMaxMbChange(e.target.value)}
+              onBlur={() => {
+                if (parseImageHistoryMaxMb(imageHistoryMaxMb) === undefined) setImageHistoryMaxMb("");
+              }}
+              className="w-44"
+              hint="Measured on the JSON body before translation. Set it slightly below the provider's hard limit."
+            />
+          )}
+        </div>
+      </Card>
+
       {/* Per-provider user overrides (custom headers / connect timeout) */}
       <CustomConfigCard providerId={providerId} alwaysVisible={isCompatible} />
 
@@ -2739,7 +2865,19 @@ export default function ProviderDetailPage() {
             ].filter((m) => { const k = getModelKind(m); return !k || k === "llm"; }).map((m) => m.id);
             const activeIds = allIds.filter((id) => !disabledModelIds.includes(id));
             return (
-              <div className="flex gap-2">
+              <div className="flex flex-wrap items-center gap-2">
+                {catalogId && (
+                  <>
+                    {lastModelSync && (
+                      <span className="text-xs text-text-muted">
+                        {translate("Last sync")} {new Date(lastModelSync).toLocaleString()}
+                      </span>
+                    )}
+                    <Button size="sm" variant="secondary" icon="refresh" disabled={refreshingModels} onClick={() => loadCatalog(true)}>
+                      {refreshingModels ? translate("Syncing...") : translate("Refresh")}
+                    </Button>
+                  </>
+                )}
                 <Button
                   size="sm"
                   icon="add"
@@ -2813,7 +2951,7 @@ export default function ProviderDetailPage() {
             })()}
           </div>
         )}
-        {providerId === "zed" && !!liveModelsError && (
+        {!!liveModelsError && (
           <p className="text-xs text-red-500 mb-3 break-words">{liveModelsError}</p>
         )}
         {renderModelsSection()}

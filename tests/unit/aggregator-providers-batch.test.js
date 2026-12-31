@@ -95,11 +95,12 @@ describe("provider icons", () => {
 });
 
 describe("authenticated model discovery", () => {
-  const ROUTE = join(
+  // v0.6.5 moved the provider resolver table out of the route into discovery.
+  const DISCOVERY = join(
     dirname(fileURLToPath(import.meta.url)), "..", "..",
-    "src", "app", "api", "providers", "[id]", "models", "route.js"
+    "src", "lib", "modelCatalog", "discovery.js"
   );
-  const source = readFileSync(ROUTE, "utf8");
+  const source = readFileSync(DISCOVERY, "utf8");
 
   it("registers every batch provider in the /models resolver", () => {
     // Without an entry here the route answers

@@ -52,6 +52,7 @@ async function seedOpenAiNode(db, id = "openai-compatible-chat-seed") {
     // Dispatch-time custom headers are keyed by provider id too; converting the
     // node type must move them or the Custom Headers card looks reset.
     providerOverrides: { [node.id]: { headers: { "X-Custom-Auth": "secret" } } },
+    providerImageHistory: { [node.id]: { mode: "max-size", maxBytes: 8 * 1024 * 1024 } },
     capacityAdapter: { vision: { enabled: true, models: [`${node.id}/seed-model`, "other-p/other-model"] } },
   });
   await db.updatePricing({ [node.id]: { "seed-model": { input: 1.5, output: 3 } } });
@@ -124,6 +125,9 @@ describe("convertProviderNodeType", () => {
     expect(settings.providerOverrides).toEqual({
       [converted.id]: { headers: { "X-Custom-Auth": "secret" } },
     });
+    expect(settings.providerImageHistory).toEqual({
+      [converted.id]: { mode: "max-size", maxBytes: 8 * 1024 * 1024 },
+    });
     expect(settings.capacityAdapter.vision.models).toEqual([`${converted.id}/seed-model`, "other-p/other-model"]);
 
     const combos = await db.getCombos();
@@ -191,6 +195,7 @@ describe("convertProviderNodeType", () => {
     // No ghost entry under the old id.
     const settings = await db.getSettings();
     expect(settings.providerOverrides[node.id]).toBeUndefined();
+    expect(settings.providerImageHistory[node.id]).toBeUndefined();
   });
 
   it("moves an Anthropic node to OpenAI with the requested apiType", async () => {

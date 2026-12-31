@@ -68,7 +68,7 @@ describe("apiKeys access columns: upgrade from the previous schema", () => {
     // The schema bump took the pre-change safety backup.
     const { SCHEMA_VERSION } = await import("@/lib/db/schema.js");
     const backups = fs.readdirSync(path.join(tempDir, "db", "backups"));
-    expect(backups.some((d) => d.startsWith("schema-6-to-8"))).toBe(true);
+    expect(backups.some((d) => d.startsWith("schema-6-to-9"))).toBe(true);
   });
 
   it("persists access through update, new keys default to unrestricted", async () => {

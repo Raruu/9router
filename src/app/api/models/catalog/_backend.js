@@ -15,6 +15,11 @@ import { ModelCatalogConflictError, ModelCatalogNotFoundError } from "@/lib/mode
 import { getHardcodedCatalogEntries } from "@/lib/modelCatalog/catalog.js";
 import { normalizeOpenRouterModels } from "@/lib/modelCatalog/normalize.js";
 import {
+  DEFAULT_OPENROUTER_MAX_OUTPUT_CAP,
+  clampOpenRouterRuleData,
+  isValidOpenRouterMaxOutputCap,
+} from "@/lib/modelCatalog/openRouterMaxOutput.js";
+import {
   CONTEXT_WINDOW_PERCENT_MAX,
   CONTEXT_WINDOW_PERCENT_MIN,
   MODEL_CATALOG_PRIORITIES,
@@ -65,13 +70,18 @@ export async function getCatalog() {
     getUserModelCatalog(),
     getOpenRouterModels(),
   ]);
+  const openRouterMaxOutputCap = settings.modelCatalogOpenRouterMaxOutputCap ?? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP;
   return {
     priority: settings.modelCatalogPriority,
     clampMaxOutput: settings.modelCatalogClampMaxOutput === true,
+    openRouterMaxOutputCap,
     pricingEnforce: settings.modelCatalogEnforcePricing === true,
     userDefined: users.map((row) => ({ source: "user", ...row, ...row.data, pricingPerMillion: true })),
     openrouter: {
-      models: openrouter.map((row) => ({ source: "openrouter", provider: "*", matchType: "glob", ...row, ...row.data, pricingPerMillion: true })),
+      models: openrouter.map((row) => {
+        const data = clampOpenRouterRuleData(row.data, openRouterMaxOutputCap);
+        return { source: "openrouter", provider: "*", matchType: "glob", ...row, data, ...data, pricingPerMillion: true };
+      }),
       count: openrouter.length,
       fetchedAt: openrouter[0]?.fetchedAt || null,
     },
@@ -251,6 +261,13 @@ export async function setClampMaxOutput(value) {
   return await updateSettings({ modelCatalogClampMaxOutput: value });
 }
 
+export async function setOpenRouterMaxOutputCap(value) {
+  if (!isValidOpenRouterMaxOutputCap(value)) {
+    throw new CatalogBackendError("openRouterMaxOutputCap must be a non-negative integer", 400);
+  }
+  return await updateSettings({ modelCatalogOpenRouterMaxOutputCap: value });
+}
+
 export async function setEnforcePricing(value) {
   if (typeof value !== "boolean") {
     throw new CatalogBackendError("pricingEnforce must be a boolean", 400);
@@ -269,7 +286,10 @@ export function validateOpenRouterResponse(payload) {
 }
 
 export async function replaceOpenRouter(models, fetchedAt) {
-  const rows = normalizeOpenRouterModels({ data: models }, fetchedAt);
+  const settings = await getSettings();
+  const rows = normalizeOpenRouterModels({ data: models }, fetchedAt, {
+    maxOutputCap: settings.modelCatalogOpenRouterMaxOutputCap ?? DEFAULT_OPENROUTER_MAX_OUTPUT_CAP,
+  });
   await replaceOpenRouterModels(rows);
   return { count: rows.length };
 }

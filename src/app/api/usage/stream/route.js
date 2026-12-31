@@ -5,23 +5,35 @@ export const dynamic = "force-dynamic";
 const VALID_PERIODS = new Set(["today", "24h", "7d", "30d", "60d", "all"]);
 
 export async function GET(request) {
+  const signal = request?.signal;
   const { searchParams } = new URL(request.url);
   const requestedPeriod = searchParams.get("period") || "today";
   const period = VALID_PERIODS.has(requestedPeriod) ? requestedPeriod : "today";
   const encoder = new TextEncoder();
-  const state = { closed: false, keepalive: null, send: null, sendPending: null, sendActivity: null, cachedStats: null };
+  const state = { closed: false, keepalive: null, onAbort: null, send: null, sendPending: null, sendActivity: null, cachedStats: null };
   const cleanup = () => {
     if (state.closed) return;
     state.closed = true;
+    signal?.removeEventListener("abort", state.onAbort);
     if (state.send) statsEmitter.off("update", state.send);
     if (state.sendPending) statsEmitter.off("pending", state.sendPending);
-    statsEmitter.off("activity", state.sendActivity);
+    if (state.sendActivity) statsEmitter.off("activity", state.sendActivity);
     clearInterval(state.keepalive);
   };
 
   const stream = new ReadableStream({
     async start(controller) {
+      // Next.js can signal a disconnect without calling the stream's cancel().
+      state.onAbort = () => {
+        if (state.closed) return;
+        cleanup();
+        controller.close();
+      };
+      if (signal?.aborted) return state.onAbort();
+      signal?.addEventListener("abort", state.onAbort, { once: true });
+
       const fail = (error) => {
+        if (state.closed) return;
         cleanup();
         controller.error(error);
       };
@@ -44,11 +56,13 @@ export async function GET(request) {
           // Push lightweight update immediately so UI reflects changes fast
           if (state.cachedStats) {
             const { activeRequests, recentRequests, errorProvider } = await getActiveRequests();
+            if (state.closed) return;
             const quickStats = { ...state.cachedStats, activeRequests, recentRequests, errorProvider };
             controller.enqueue(encoder.encode(`data: ${JSON.stringify(quickStats)}\n\n`));
           }
           // Then do full recalc and update cache
           const stats = await getUsageStats(period);
+          if (state.closed) return;
           state.cachedStats = stats;
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(stats)}\n\n`));
         } catch (error) {
@@ -61,6 +75,7 @@ export async function GET(request) {
         if (state.closed || !state.cachedStats) return;
         try {
           const { activeRequests, recentRequests, errorProvider } = await getActiveRequests();
+          if (state.closed) return;
           const stats = { ...state.cachedStats, activeRequests, recentRequests, errorProvider };
           controller.enqueue(encoder.encode(`data: ${JSON.stringify(stats)}\n\n`));
         } catch (error) {

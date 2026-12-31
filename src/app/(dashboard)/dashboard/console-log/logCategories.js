@@ -1,7 +1,8 @@
 // Pure client-side classifiers for dashboard/console-log tabs.
-// Console logs arrive as unstructured strings, so filtering is regex/text
-// based. Predicates are intentionally independent: one line may match
-// multiple tabs.
+// Console logs arrive as { line, level } entries (legacy string lines are
+// tolerated), so filtering is regex/text based on the line. Predicates are
+// intentionally independent: one line may match multiple tabs.
+const entryLine = (entry) => (typeof entry === "string" ? entry : entry?.line ?? "");
 const REQUEST_RE = /📥|📤|💥|▶|📊|✗|FMT:|🌊 \[STREAM\]|BLOCKED|ABORTED|⚙/;
 // `❌` is the shared subsystem-error glyph (log.error in sse/utils/logger.js),
 // not a request marker — token-refresh and auth failures use it too. Only the
@@ -12,9 +13,9 @@ const ERROR_RE = /❌|✗|⚠️|ERROR|Error|failed|FAIL|WARN|BLOCKED|ABORTED|ab
 
 export const LOG_CATEGORIES = [
   { id: "all", label: "All", match: () => true },
-  { id: "requests", label: "Requests", match: (line) => REQUEST_RE.test(line) || REQUEST_LOCK_RE.test(line) },
-  { id: "refresh", label: "Token refresh", match: (line) => TOKEN_REFRESH_RE.test(line) },
-  { id: "errors", label: "Errors", match: (line) => ERROR_RE.test(line) },
+  { id: "requests", label: "Requests", match: (entry) => { const line = entryLine(entry); return REQUEST_RE.test(line) || REQUEST_LOCK_RE.test(line); } },
+  { id: "refresh", label: "Token refresh", match: (entry) => TOKEN_REFRESH_RE.test(entryLine(entry)) },
+  { id: "errors", label: "Errors", match: (entry) => ERROR_RE.test(entryLine(entry)) },
 ];
 
 function pad2(value) {
@@ -36,5 +37,5 @@ export function buildConsoleLogFilename(tab, date = new Date()) {
 
 export function buildConsoleLogText(lines) {
   if (!Array.isArray(lines) || lines.length === 0) return "";
-  return `${lines.join("\n")}\n`;
+  return `${lines.map(entryLine).join("\n")}\n`;
 }

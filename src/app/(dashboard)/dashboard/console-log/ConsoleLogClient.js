@@ -8,19 +8,37 @@ import { useNotificationStore } from "@/store/notificationStore";
 import { isPinnedToBottom } from "@/shared/utils/scrollFollow";
 import { LOG_CATEGORIES, buildConsoleLogFilename, buildConsoleLogText } from "./logCategories";
 
-const LOG_LEVEL_COLORS = {
-  LOG: "text-green-600 dark:text-green-400",
-  INFO: "text-blue-700 dark:text-blue-400",
-  WARN: "text-amber-700 dark:text-amber-400",
-  ERROR: "text-red-700 dark:text-red-400",
-  DEBUG: "text-purple-700 dark:text-purple-400",
+const GREEN = "text-[#23D18B]";
+const YELLOW = "text-[#E5E510]";
+const RED = "text-[#F87171]";
+const MAGENTA = "text-[#D9A9EC]";
+const MUTED = "text-[#9CA3AF]";
+
+const LEVEL_COLORS = {
+  log: GREEN,
+  info: GREEN,
+  warn: YELLOW,
+  error: RED,
+  debug: MAGENTA,
 };
 
-function colorLine(line) {
-  const match = line.match(/\[(\w+)\]/g);
-  const levelTag = match ? match[1]?.replace(/\[|\]/g, "") : null;
-  const color = LOG_LEVEL_COLORS[levelTag] || "text-green-600 dark:text-green-400";
-  return <span className={color}>{line}</span>;
+const CONTEXT_COLOR = "text-[#7FB4CA]";
+
+// "[12:34:56] " | symbols before the tag | "[CONTEXT]" | message
+const LINE_RE = /^(\[\d{1,2}:\d{2}:\d{2}\]\s*)?(?:([^\w[\]]*)(\[[A-Za-z][^\]\n]*\]))?([\s\S]*)$/;
+
+function renderEntry(entry) {
+  const line = typeof entry === "string" ? entry : entry?.line ?? "";
+  const level = typeof entry === "object" ? entry?.level : "log";
+  const [, time, symbol, context, message] = line.match(LINE_RE);
+  return (
+    <span className={LEVEL_COLORS[level] || LEVEL_COLORS.log}>
+      {time && <span className={MUTED}>{time}</span>}
+      {symbol}
+      {context && <span className={CONTEXT_COLOR}>{context}</span>}
+      {message}
+    </span>
+  );
 }
 
 export default function ConsoleLogClient() {
@@ -229,16 +247,16 @@ export default function ConsoleLogClient() {
         <div
           ref={logRef}
           onScroll={handleLogScroll}
-          role="log" aria-live="polite" className="bg-surface-2 rounded-b-[14px] p-4 text-xs font-mono h-[calc(100dvh-14rem)] min-h-[280px] overflow-y-auto"
+          role="log" aria-live="polite" className="bg-[#38383A] rounded-b-[14px] p-4 text-xs font-mono h-[calc(100dvh-14rem)] min-h-[280px] overflow-y-auto"
         >
           {visibleLogs.length === 0 ? (
-            <span className="text-text-muted">
+            <span className={MUTED}>
               {logs.length === 0 ? "No console logs yet." : `No ${activeCategory.label.toLowerCase()} logs yet.`}
             </span>
           ) : (
             <div className="space-y-0.5">
-              {visibleLogs.map((line, i) => (
-                <div key={i}>{colorLine(line)}</div>
+              {visibleLogs.map((entry, i) => (
+                <div key={i}>{renderEntry(entry)}</div>
               ))}
             </div>
           )}

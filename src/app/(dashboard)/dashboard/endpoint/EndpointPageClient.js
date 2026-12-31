@@ -1034,6 +1034,24 @@ export default function APIPageClient({ machineId }) {
   }
 
   const currentEndpoint = baseUrl;
+  const tunnelBaseUrl = tunnelPublicUrl || tunnelUrl;
+  const tunnelEndpointUrl = tunnelBaseUrl ? `${tunnelBaseUrl}/v1` : "";
+  const renderTunnelUrl = (className = "") => {
+    if (!tunnelEndpointUrl) return null;
+    return (
+      <div className={`flex items-center gap-2 min-w-0 ${className}`}>
+        <Input value={tunnelEndpointUrl} readOnly aria-label="Tunnel endpoint URL" className="flex-1 font-mono text-sm" />
+        <button
+          type="button"
+          onClick={() => copy(tunnelEndpointUrl, "tunnel_url")}
+          aria-label="Copy Tunnel endpoint URL"
+          className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded text-text-muted hover:text-primary transition-colors shrink-0"
+        >
+          <span className="material-symbols-outlined text-[18px]">{copied === "tunnel_url" ? "check" : "content_copy"}</span>
+        </button>
+      </div>
+    );
+  };
 
   return (
     <div className="flex flex-col gap-8">
@@ -1061,13 +1079,7 @@ export default function APIPageClient({ machineId }) {
             }`}>Tunnel</span>
             {tunnelEnabled && !tunnelLoading && tunnelReachable ? (
               <>
-                <Input value={`${tunnelPublicUrl || tunnelUrl}/v1`} readOnly className="flex-1 font-mono text-sm" />
-                <button
-                  onClick={() => copy(`${tunnelPublicUrl || tunnelUrl}/v1`, "tunnel_url")}
-                  className="p-2 hover:bg-black/5 dark:hover:bg-white/5 rounded text-text-muted hover:text-primary transition-colors shrink-0"
-                >
-                  <span className="material-symbols-outlined text-[18px]">{copied === "tunnel_url" ? "check" : "content_copy"}</span>
-                </button>
+                {renderTunnelUrl("flex-1")}
                 <button
                   onClick={() => setShowDisableTunnelModal(true)}
                   className="p-2 hover:bg-red-500/10 rounded text-red-500 transition-colors shrink-0"
@@ -1078,9 +1090,12 @@ export default function APIPageClient({ machineId }) {
               </>
             ) : tunnelEnabled && !tunnelLoading && !tunnelReachable ? (
               <>
-                <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded border border-amber-300 dark:border-amber-800 bg-amber-500/5 text-sm text-amber-600 dark:text-amber-400">
-                  <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
-                  {tunnelEverReachable ? "Tunnel reconnecting..." : "Tunnel checking..."}
+                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                  {renderTunnelUrl()}
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded border border-amber-300 dark:border-amber-800 bg-amber-500/5 text-sm text-amber-600 dark:text-amber-400">
+                    <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
+                    {tunnelEverReachable ? "Tunnel reconnecting..." : "Tunnel checking..."}
+                  </div>
                 </div>
                 <button
                   onClick={() => setShowDisableTunnelModal(true)}
@@ -1092,9 +1107,12 @@ export default function APIPageClient({ machineId }) {
               </>
             ) : tunnelLoading ? (
               <>
-                <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded border border-border bg-input text-sm text-text-muted">
-                  <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
-                  {tunnelProgress || "Creating tunnel..."}
+                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                  {renderTunnelUrl()}
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded border border-border bg-input text-sm text-text-muted">
+                    <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
+                    {tunnelProgress || "Creating tunnel..."}
+                  </div>
                 </div>
                 <button
                   onClick={() => { setTunnelLoading(false); setTunnelProgress(""); }}
@@ -1106,17 +1124,23 @@ export default function APIPageClient({ machineId }) {
               </>
             ) : tunnelStatus?.type === "error" ? (
               <>
-                <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded border border-red-300 dark:border-red-800 bg-red-500/5 text-sm text-red-600 dark:text-red-400">
-                  <span className="material-symbols-outlined text-sm">error</span>
-                  {tunnelStatus.message}
+                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                  {renderTunnelUrl()}
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded border border-red-300 dark:border-red-800 bg-red-500/5 text-sm text-red-600 dark:text-red-400">
+                    <span className="material-symbols-outlined text-sm">error</span>
+                    {tunnelStatus.message}
+                  </div>
                 </div>
                 <Button size="sm" icon="cloud_upload" onClick={() => setShowEnableTunnelModal(true)}>Enable</Button>
               </>
             ) : tunnelChecking ? (
               <>
-                <div className="flex-1 flex items-center gap-2 px-3 py-1.5 rounded border border-border bg-input text-sm text-text-muted">
-                  <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
-                  Checking...
+                <div className="flex-1 min-w-0 flex flex-col gap-1.5">
+                  {renderTunnelUrl()}
+                  <div className="flex items-center gap-2 px-3 py-1.5 rounded border border-border bg-input text-sm text-text-muted">
+                    <span className="material-symbols-outlined animate-spin text-sm">progress_activity</span>
+                    Checking...
+                  </div>
                 </div>
                 <button
                   onClick={() => setTunnelChecking(false)}

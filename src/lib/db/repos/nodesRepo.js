@@ -332,7 +332,7 @@ export async function convertProviderNodeType(id, payload) {
       // Per-provider settings are keyed by provider id: move them so the
       // converted node keeps its strategy, thinking, quota visibility,
       // timeouts, retry config and dispatch-time header overrides.
-      for (const key of ["providerStrategies", "providerThinking", "quotaVisibility", "providerTimeouts", "providerRetries", "providerOverrides"]) {
+      for (const key of ["providerStrategies", "providerThinking", "quotaVisibility", "providerTimeouts", "providerRetries", "providerOverrides", "providerImageHistory"]) {
         if (settings[key] && Object.prototype.hasOwnProperty.call(settings[key], id)) {
           settings[key] = { ...settings[key], [newId]: settings[key][id] };
           delete settings[key][id];

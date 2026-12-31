@@ -1,3 +1,47 @@
+# v0.6.5-3 (2026-12-31)
+
+## Features
+- **Providers**: added a per-provider Request History image policy: keep all images (default), keep only the newest image, or fit the request to a byte budget by dropping the oldest images while never dropping the newest. This prevents accumulated base64 history from pushing requests over upstream body limits and is configurable on each provider page.
+- **Endpoint**: a signed-in dashboard session can now enable or disable the Cloudflare Tunnel from another device. Remote tunnel control still requires same-origin dashboard authentication; local and CLI access are unchanged, and Tailscale/other local-only process routes stay local-only.
+
+# v0.6.5-2 (2026-12-26)
+
+## Features
+- **Model catalog**: OpenRouter model fetches now cap reported Max output at a configurable limit (default 131072 / 131K; set 0 to disable). OpenRouter reports generic ceilings such as 943718 for 1M-context models; the cap applies to both the Model Catalog OpenRouter fetch and the live provider catalog, and existing cached OpenRouter values are clamped on read. User-defined catalog rules are unchanged.
+
+## Fixes
+- **Endpoint**: the Tunnel URL field and copy button stay visible while the tunnel is checking, reconnecting, loading, or showing an error, instead of disappearing behind the status message.
+
+# v0.6.5-1 (2026-12-24)
+
+Merged upstream v0.6.5 into the fork. This section includes the upstream release notes (v0.6.5) and the fork-side merge work.
+
+## Features
+- **Model catalog** refreshes every six hours for supported providers using one available account per provider. If a refresh fails, the last saved list stays available. Live provider facts feed the fork's model catalog resolver as a base input, so user-catalog and OpenRouter rules still override them; raw provider data is cached rather than resolver fallbacks.
+- **Models** include Claude Opus and Sonnet 5.6, Gemini Helium, Gemini 4 Carbon and Neon, and GPT-6.3 Astra on OpenAI and GitHub Copilot. Updated pricing, model limits and reasoning levels across providers.
+- **Reasoning** now supports Persistent effort for GPT-6.3 Astra in Codex. Claude and Codex replay data is encrypted in SQLite, with recovery rules per provider and endpoint. Custom-node thinking parameters, the thinking classifier and provider thinking overrides keep working alongside the replay stores.
+- **Usage** adds `GET /api/usage/keys` for all configured keys, including unused ones. Filter this report and `GET /api/usage/stats` by `keyId`. (thanks @nurhikam, #6229) Reports keep the fork's masked key labels and per-key token/request limits, and never return raw keys.
+- **OpenRouter** shows available credits, effective budget and daily free-model requests in Usage. (thanks @rpeyron, #6230)
+- **Jina Search** adds web and news search through `jina-reader` on `/v1/search`, with domain, country and language filters. (thanks @nurafandito, #6199)
+- **Sign-in** adds PKCE and account eligibility checks for Antigravity. Google AI Ultra users on remote servers can paste a callback URL or authorization code. (thanks @mj10612, #6232)
+- **Dashboard** lists healthy connected providers first (thanks @mj10612, #6182) and colors console messages by log level (thanks @minhtan143, #6167). Gemini now appears as Gemini (AI Studio). Provider cards keep the fork's single in-card switch, family chip, row-filling links and model-picker kind filters; console logs keep the fork's category tabs, persisted max-line limit, tail-follow and downloads.
+
+## Fixes
+- **Codex** preserves tool namespaces across providers. Thanks @JessenReinhart (#4601) for the original approach, @huutrungle2001 (#4810) for adapting it and testing round trips, and @CaoHoangPhuc (#5378) for identifying the Responses Lite case.
+- **Gemini** restores missing tool signatures across turns.
+- **ChatGPT** skips unsupported tools to prevent HTTP 400 errors. (thanks @ActiveInsighter, #6164)
+- **OpenCode** preserves tool names, arguments, history and allowed choices and filters non-chat models from chat lists. (thanks @Naster17, #6154)
+- **Muse Ember 1.1** uses the Responses API on OpenCode Go and supports `max` effort. Claude request translation now respects each model’s output limit. (thanks @professional-ALFIE, #6189, #6208)
+- **Reasoning** preserves the upgraded effort level when the model ID already specifies a tier. (thanks @ChownYourLife, #6233)
+- **CodeBuddy** uses live model metadata and honors limits for model aliases. (thanks @xyonium, #6169)
+- **DeepSeek V4.1** recognizes vision model aliases and keeps tool calls paired with their results. (thanks @anojndr, #6160)
+- **Combos** check the capabilities of nested combos before switching models. (thanks @mrnim94, #6213) The fork's context-fit routing, member retries, client-abort handling and System One/Smart Router combos keep their ordering and signals.
+- **NVIDIA** prevents empty responses from Nemotron 3.5 Lightning. Updated DeepSeek V4 Pro pricing to reflect off-peak rates. (thanks @v01dgrace, #6179)
+- **Usage** records successful image requests once even when token counts are missing, and releases live statistics listeners on disconnect (thanks @ntdat812, #3526).
+- **Performance** reduces dashboard rendering work when transparency is disabled (thanks @keicodex, #6153). Model lookups now use a cache to avoid duplicate OpenCode catalog requests. (thanks @SomSamantray, #6216)
+- **Security** strips forwarded headers from Cloudflare relay requests, updates Node.js to 22.24.0 for development and Docker, and patches dependencies.
+- **Windows tests** close SQLite before removing temporary directories to prevent file lock errors. (thanks @jerviscui, #6207)
+
 # v0.6.3-3 (2026-12-21)
 
 ## Fixes

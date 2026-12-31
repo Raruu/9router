@@ -40,7 +40,7 @@ export default function ApiKeySelect({ value, onChange, apiKeys = [], className 
     setPickerOpen(false);
   };
 
-  const useCustom = () => {
+  const applyCustom = () => {
     const key = draftKey.trim();
     if (key) choose(key);
   };
@@ -123,7 +123,7 @@ export default function ApiKeySelect({ value, onChange, apiKeys = [], className 
                   type={showDraft ? "text" : "password"}
                   value={draftKey}
                   onChange={(event) => setDraftKey(event.target.value)}
-                  onKeyDown={(event) => { if (event.key === "Enter") useCustom(); }}
+                  onKeyDown={(event) => { if (event.key === "Enter") applyCustom(); }}
                   placeholder="sk-..."
                   aria-label="Custom API key"
                   aria-describedby="custom-key-help"
@@ -140,7 +140,7 @@ export default function ApiKeySelect({ value, onChange, apiKeys = [], className 
                   <span className="material-symbols-outlined" style={{ fontSize: "16px" }}>{showDraft ? "visibility_off" : "visibility"}</span>
                 </button>
               </div>
-              <Button size="sm" onClick={useCustom} disabled={!draftKey.trim()}>
+              <Button size="sm" onClick={applyCustom} disabled={!draftKey.trim()}>
                 Use key
               </Button>
             </div>

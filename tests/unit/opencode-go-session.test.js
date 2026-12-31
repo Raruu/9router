@@ -199,7 +199,10 @@ describe("upstream stop sequences", () => {
     expect(result.response.status).toBe(200);
     expect(fetchMock).toHaveBeenCalledOnce();
     const [url, request] = fetchMock.mock.calls[0];
-    if (provider === "opencode-go") expect(url).toBe(TRANSPORTS[0].baseUrl);
+    if (provider === "opencode-go") {
+      // Muse Ember 1.1 rides the Responses endpoint on the Go lane.
+      expect(url).toBe(rejectsStop ? TRANSPORTS[2].baseUrl : TRANSPORTS[0].baseUrl);
+    }
     const sent = JSON.parse(request.body);
     expect(sent.messages).toEqual([{ role: "user", content: "say hello" }]);
     if (rejectsStop) expect(sent).not.toHaveProperty("stop");
