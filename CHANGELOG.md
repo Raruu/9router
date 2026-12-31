@@ -1,3 +1,9 @@
+# v0.6.5-3 (2026-12-31)
+
+## Features
+- **Providers**: added a per-provider Request History image policy: keep all images (default), keep only the newest image, or fit the request to a byte budget by dropping the oldest images while never dropping the newest. This prevents accumulated base64 history from pushing requests over upstream body limits and is configurable on each provider page.
+- **Endpoint**: a signed-in dashboard session can now enable or disable the Cloudflare Tunnel from another device. Remote tunnel control still requires same-origin dashboard authentication; local and CLI access are unchanged, and Tailscale/other local-only process routes stay local-only.
+
 # v0.6.5-2 (2026-12-26)
 
 ## Features
