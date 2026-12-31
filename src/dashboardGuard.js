@@ -67,8 +67,6 @@ const LOCAL_ONLY_PATHS = [
   "/api/tunnel/tailscale-enable",
   "/api/tunnel/tailscale-disable",
   "/api/tunnel/tailscale-check",
-  "/api/tunnel/enable",
-  "/api/tunnel/disable",
   "/api/oauth/cursor/auto-import",
   "/api/oauth/kiro/auto-import",
   "/api/oauth/zed/auto-import",
@@ -79,6 +77,14 @@ const LOCAL_ONLY_PATHS = [
   "/api/headroom/start",
   "/api/headroom/stop",
   "/api/headroom/proxy",
+];
+
+// Cloudflare Tunnel can be created/torn down from another device once the
+// dashboard session is authenticated. Other spawn-capable routes stay strictly
+// local (or CLI-token) only.
+const TUNNEL_CONTROL_PATHS = [
+  "/api/tunnel/enable",
+  "/api/tunnel/disable",
 ];
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "::1"]);
@@ -180,6 +186,39 @@ async function isAuthenticated(request) {
   return false;
 }
 
+function isSameOriginRequest(request) {
+  const origin = request.headers.get("origin");
+  if (!origin) return true;
+  let originUrl;
+  try {
+    originUrl = new URL(origin);
+  } catch {
+    return false;
+  }
+  const candidates = [
+    request.headers.get("x-forwarded-host"),
+    request.headers.get("host"),
+  ];
+  for (const raw of candidates) {
+    const host = String(raw || "").split(",")[0].trim();
+    if (!host) continue;
+    try {
+      if (new URL(`${originUrl.protocol}//${host}`).host === originUrl.host) return true;
+    } catch { /* try the next host candidate */ }
+  }
+  return false;
+}
+
+// Tunnel enable/disable spawns cloudflared, so remote access requires a real
+// dashboard session (JWT) and same-origin request. `requireLogin: false` alone
+// is intentionally not enough for a remote caller.
+async function canAccessTunnelControl(request) {
+  if (await hasValidCliToken(request)) return true;
+  if (isLocalRequest(request) && await isAuthenticated(request)) return true;
+  if (!(await hasValidToken(request))) return false;
+  return isSameOriginRequest(request);
+}
+
 function isPublicApi(pathname) {
   if (isPublicLlmApi(pathname)) return true;
   return PUBLIC_API_PATHS.some((p) => pathname === p || pathname.startsWith(`${p}/`));
@@ -194,10 +233,23 @@ export const __test__ = {
   extractApiKey,
   canAccessPublicLlmApi,
   canAccessLocalOnlyRoute,
+  canAccessTunnelControl,
 };
 
 export async function proxy(request) {
   const { pathname } = request.nextUrl;
+
+  // Cloudflare Tunnel creation/removal is allowed from a signed-in remote
+  // dashboard session (plus the existing localhost and CLI-token paths).
+  if (TUNNEL_CONTROL_PATHS.some((p) => pathname.startsWith(p))) {
+    if (!(await canAccessTunnelControl(request))) {
+      return NextResponse.json(
+        { error: "Dashboard sign-in required to manage the tunnel from another device" },
+        { status: 403 },
+      );
+    }
+    return NextResponse.next();
+  }
 
   // Local-only gate for spawn-capable / host-secret routes.
   if (LOCAL_ONLY_PATHS.some((p) => pathname.startsWith(p))) {

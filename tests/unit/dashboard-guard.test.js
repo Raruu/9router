@@ -53,6 +53,12 @@ function localRequest(pathname, headers = {}) {
   return request(pathname, { "x-9r-peer-token": PEER_TOKEN, "x-9r-real-ip": "127.0.0.1", ...headers });
 }
 
+function sessionRequest(pathname, headers = {}, token = "valid-session") {
+  const req = request(pathname, headers);
+  req.cookies.get = vi.fn((name) => (name === "auth_token" ? { value: token } : undefined));
+  return req;
+}
+
 describe("dashboard guard public LLM API access", () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -310,6 +316,88 @@ describe("dashboard guard local-only access", () => {
     }));
 
     expect(response).toBe(mocks.nextResponse);
+  });
+});
+
+describe("dashboard guard remote tunnel control", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    process.env.NINEROUTER_PEER_TOKEN = PEER_TOKEN;
+    mocks.getSettings.mockResolvedValue({ requireLogin: true });
+    mocks.validateApiKey.mockResolvedValue(false);
+    mocks.getConsistentMachineId.mockResolvedValue("cli-token");
+    mocks.verifyDashboardAuthToken.mockResolvedValue(false);
+  });
+
+  it("allows a signed-in remote browser to enable and disable the tunnel", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const headers = {
+      host: "192.168.1.20:20128",
+      origin: "http://192.168.1.20:20128",
+    };
+
+    expect(await proxy(sessionRequest("/api/tunnel/enable", headers))).toBe(mocks.nextResponse);
+    expect(await proxy(sessionRequest("/api/tunnel/disable", headers))).toBe(mocks.nextResponse);
+  });
+
+  it("accepts the forwarded public host when the request arrives through a tunnel proxy", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const req = sessionRequest("/api/tunnel/disable", {
+      host: "127.0.0.1:20128",
+      "x-forwarded-host": "example.trycloudflare.com",
+      origin: "https://example.trycloudflare.com",
+      "x-9r-via-proxy": "1",
+    });
+
+    expect(await proxy(req)).toBe(mocks.nextResponse);
+  });
+
+  it("rejects a remote caller without a dashboard session even when requireLogin=false", async () => {
+    mocks.getSettings.mockResolvedValue({ requireLogin: false });
+    const response = await proxy(request("/api/tunnel/enable", {
+      host: "192.168.1.20:20128",
+      origin: "http://192.168.1.20:20128",
+    }));
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toMatch(/sign-in required/i);
+  });
+
+  it("rejects a cross-origin remote tunnel request with a valid session", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const response = await proxy(sessionRequest("/api/tunnel/enable", {
+      host: "192.168.1.20:20128",
+      origin: "http://evil.example.com",
+    }));
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toMatch(/sign-in required/i);
+  });
+
+  it("keeps the CLI-token path and local authenticated browser working", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    expect(await proxy(request("/api/tunnel/disable", {
+      host: "router.example.com",
+      "x-9r-cli-token": "cli-token",
+    }))).toBe(mocks.nextResponse);
+
+    const localReq = localRequest("/api/tunnel/enable", {
+      host: "localhost:20128",
+      origin: "http://localhost:20128",
+    });
+    localReq.cookies.get = vi.fn((name) => (name === "auth_token" ? { value: "valid-session" } : undefined));
+    expect(await proxy(localReq)).toBe(mocks.nextResponse);
+  });
+
+  it("keeps Tailscale control local-only for remote dashboard sessions", async () => {
+    mocks.verifyDashboardAuthToken.mockResolvedValue(true);
+    const response = await proxy(sessionRequest("/api/tunnel/tailscale-enable", {
+      host: "router.example.com",
+      origin: "http://router.example.com",
+    }));
+
+    expect(response.status).toBe(403);
+    expect(response.body.error).toBe("Local only: CLI token required");
   });
 });
 
